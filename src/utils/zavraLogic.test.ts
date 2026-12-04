@@ -271,6 +271,18 @@ test('withBase prefixes relative asset paths for GitHub Pages without affecting 
     '/zavra-website/assets/zavra/look_1_sarees.jpg',
   );
   assert.equal(
+    withBase('/assets/zavra/look_1_sarees.jpg', './'),
+    './assets/zavra/look_1_sarees.jpg',
+  );
+  assert.equal(
+    withBase('./assets/zavra/look_1_sarees.jpg', './'),
+    './assets/zavra/look_1_sarees.jpg',
+  );
+  assert.equal(
+    withBase('./assets/zavra/look_1_sarees.jpg', '/'),
+    '/assets/zavra/look_1_sarees.jpg',
+  );
+  assert.equal(
     withBase('https://cdn.example.com/img.jpg', '/zavra-website/'),
     'https://cdn.example.com/img.jpg',
   );

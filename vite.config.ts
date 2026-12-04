@@ -4,9 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(({command, isPreview}) => {
+export default defineConfig(({command}) => {
   return {
-    base: command === 'build' || isPreview ? '/zavra-website/' : '/',
+    base: command === 'build' ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),

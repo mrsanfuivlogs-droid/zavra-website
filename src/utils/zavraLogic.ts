@@ -217,7 +217,7 @@ export function withBase(path: string, overrideBase?: string): string {
   if (base !== '/' && path.startsWith(base)) {
     return path;
   }
-  const cleaned = path.replace(/^\/+/, '');
+  const cleaned = path.replace(/^(?:\.\/|\/)+/, '');
   return `${base}${cleaned}`;
 }
 
