@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateCartTotals,
+  decodeFirestoreDocument,
+  decodeFirestoreValue,
   discountPercent,
   filterAndSortProducts,
   formatPrice,
@@ -303,6 +305,43 @@ test('WHOLESALE_HERO_SLIDES & mergeWholesaleHeroSlides guarantee 10 tall bulk ba
   );
   assert.equal(fromSingleRemote.length, 10);
   assert.equal(fromSingleRemote[0].img, '/assets/zavra/ws_banner.jpg');
+});
+
+test('decodeFirestoreValue and decodeFirestoreDocument decode nested REST payloads', () => {
+  assert.equal(decodeFirestoreValue({ stringValue: 'ZAVRA' }), 'ZAVRA');
+  assert.equal(decodeFirestoreValue({ integerValue: '1999' }), 1999);
+  assert.equal(decodeFirestoreValue({ doubleValue: 49.5 }), 49.5);
+  assert.equal(decodeFirestoreValue({ booleanValue: true }), true);
+  assert.equal(decodeFirestoreValue({ nullValue: null }), null);
+
+  const decoded = decodeFirestoreDocument({
+    name: 'projects/zavra-7ee42/databases/(default)/documents/products/994606893',
+    fields: {
+      name: { stringValue: 'Banarasi Saree' },
+      price: { integerValue: '2499' },
+      sizes: {
+        arrayValue: {
+          values: [{ stringValue: 'M' }, { stringValue: 'L' }],
+        },
+      },
+      meta: {
+        mapValue: {
+          fields: {
+            on: { booleanValue: true },
+          },
+        },
+      },
+    },
+  });
+
+  assert.ok(decoded);
+  assert.equal(decoded.id, '994606893');
+  assert.deepEqual(decoded.data, {
+    name: 'Banarasi Saree',
+    price: 2499,
+    sizes: ['M', 'L'],
+    meta: { on: true },
+  });
 });
 
 

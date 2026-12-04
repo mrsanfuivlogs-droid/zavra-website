@@ -13,14 +13,14 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore,
+  initializeFirestore,
   collection,
   doc,
-  getDoc,
-  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   addDoc,
+  getDocs,
   type Firestore,
 } from 'firebase/firestore';
 import type {
@@ -41,7 +41,7 @@ import {
   INITIAL_WHOLESALE_PRODUCTS,
   WHOLESALE_CATEGORIES,
 } from '../data/zavraCatalog';
-import { withBase } from '../utils/zavraLogic';
+import { decodeFirestoreDocument, withBase } from '../utils/zavraLogic';
 
 // Connected to the user's live ZAVRA Firebase project (zavra-7ee42)
 export const FB_CFG = {
@@ -57,13 +57,95 @@ let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 
-export function getFirebase() {
+function ensureAppAndAuth(): { app: FirebaseApp; auth: Auth } {
   if (!appInstance) {
     appInstance = getApps().length ? getApps()[0] : initializeApp(FB_CFG);
     authInstance = getAuth(appInstance);
-    dbInstance = getFirestore(appInstance);
+  } else if (!authInstance) {
+    authInstance = getAuth(appInstance);
   }
-  return { app: appInstance, auth: authInstance!, db: dbInstance! };
+  return { app: appInstance, auth: authInstance };
+}
+
+function ensureFirestore(): Firestore {
+  const { app } = ensureAppAndAuth();
+  if (!dbInstance) {
+    try {
+      dbInstance = initializeFirestore(app, {
+        experimentalAutoDetectLongPolling: true,
+      });
+    } catch {
+      dbInstance = getFirestore(app);
+    }
+  }
+  return dbInstance;
+}
+
+export function getFirebase() {
+  const { app, auth } = ensureAppAndAuth();
+  const db = ensureFirestore();
+  return { app, auth, db };
+}
+
+const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${FB_CFG.projectId}/databases/(default)/documents`;
+
+interface DecodedDoc {
+  id: string;
+  data: () => Record<string, unknown>;
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 6000): Promise<unknown> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('Device is offline');
+  }
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = {};
+    if (authInstance?.currentUser) {
+      try {
+        const token = await authInstance.currentUser.getIdToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+      } catch {
+        // Proceed without auth header for public collections
+      }
+    }
+    const res = await fetch(url, { signal: controller.signal, headers });
+    if (res.status === 404) {
+      return { notFound: true };
+    }
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+async function fetchFirestoreCollectionRest(colName: string): Promise<DecodedDoc[]> {
+  const docs: DecodedDoc[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < 5; page += 1) {
+    const qp = new URLSearchParams({ pageSize: '100' });
+    if (pageToken) qp.set('pageToken', pageToken);
+    const payload = (await fetchJsonWithTimeout(
+      `${FIRESTORE_REST_BASE}/${encodeURIComponent(colName)}?${qp.toString()}`,
+    )) as { documents?: unknown[]; nextPageToken?: string; notFound?: boolean };
+    if (payload.notFound) break;
+    for (const raw of payload.documents || []) {
+      const decoded = decodeFirestoreDocument(raw);
+      if (decoded) {
+        docs.push({
+          id: decoded.id,
+          data: () => decoded.data,
+        });
+      }
+    }
+    if (!payload.nextPageToken) break;
+    pageToken = payload.nextPageToken;
+  }
+  return docs;
 }
 
 export interface StoreSnapshot {
@@ -94,18 +176,17 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
   };
 
   try {
-    const { db } = getFirebase();
-    const [ps, ss, st] = await Promise.all([
-      getDocs(collection(db, 'products')),
-      getDocs(collection(db, 'slides')),
-      getDocs(collection(db, 'store')),
+    const [psDocs, ssDocs, stDocs] = await Promise.all([
+      fetchFirestoreCollectionRest('products'),
+      fetchFirestoreCollectionRest('slides'),
+      fetchFirestoreCollectionRest('store'),
     ]);
 
     const ob = (a: { ord?: number }, b: { ord?: number }) => (a.ord || 0) - (b.ord || 0);
 
-    const catDocs = st.docs
+    const catDocs = stDocs
       .filter((x) => x.id.startsWith('cat_'))
-      .map((x) => x.data() as Record<string, unknown>)
+      .map((x) => x.data())
       .sort((a, b) => Number(a.ord || 0) - Number(b.ord || 0));
 
     // Merge remote categories if present
@@ -137,8 +218,8 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
 
     // Parse remote products
     const remoteProds: Product[] = [];
-    for (const d of ps.docs) {
-      const o = d.data() as Record<string, unknown>;
+    for (const d of psDocs) {
+      const o = d.data();
       if (o.status === 'pending' || o.status === 'rejected' || o.status === 'Inactive') continue;
       const matchedCat = catDocs.find((x) => x.id === o.cat || x.en === o.cat);
       const grp = String(matchedCat?.group || o.grp || 'women');
@@ -176,16 +257,16 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
     }
 
     // Wholesale docs
-    const wsProds: WholesaleProduct[] = st.docs
+    const wsProds: WholesaleProduct[] = stDocs
       .filter((x) => x.id.startsWith('wp_'))
-      .map((x) => ({ ...(x.data() as WholesaleProduct), id: x.id }))
+      .map((x) => ({ ...(x.data() as unknown as WholesaleProduct), id: x.id }))
       .filter((p) => p.on !== false)
       .sort((a, b) => (b.ord || 0) - (a.ord || 0));
 
-    const wsBanners: WholesaleBanner[] = st.docs
+    const wsBanners: WholesaleBanner[] = stDocs
       .filter((x) => x.id.startsWith('wsl_'))
       .map((x) => {
-        const data = x.data() as WholesaleBanner;
+        const data = x.data() as unknown as WholesaleBanner;
         return {
           ...data,
           id: x.id,
@@ -194,13 +275,13 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
       })
       .sort(ob);
 
-    const wscatDoc = st.docs.find((x) => x.id === 'wscat');
+    const wscatDoc = stDocs.find((x) => x.id === 'wscat');
     const wholesaleSubCats = wscatDoc ? ((wscatDoc.data().subs || {}) as Record<string, string[]>) : {};
 
     const wholesaleCatImages: Record<string, string> = {};
     const wholesaleCatLinks: Record<string, string> = {};
-    for (const d of st.docs.filter((x) => x.id.startsWith('wc_'))) {
-      const data = d.data() as Record<string, unknown>;
+    for (const d of stDocs.filter((x) => x.id.startsWith('wc_'))) {
+      const data = d.data();
       const cat = String(data.cat || '');
       if (cat && data.img) wholesaleCatImages[cat] = String(data.img);
       if (cat && data.link) wholesaleCatLinks[cat] = String(data.link);
@@ -210,7 +291,7 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
 
     // Remote home catalogue
     let homeSections = DEFAULT_HOME_SECTIONS;
-    const hcDoc = st.docs.find((x) => x.id === 'homeCatalogue');
+    const hcDoc = stDocs.find((x) => x.id === 'homeCatalogue');
     if (hcDoc && Number(hcDoc.data().v || 0) >= 2 && Array.isArray(hcDoc.data().sections)) {
       const remoteSecs = hcDoc.data().sections as HomeSection[];
       if (remoteSecs.length > 0) {
@@ -243,8 +324,8 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
     }
 
     // Remote hero slides if configured (preserve full 10-banner curated lineup unless 10+ remote slides exist)
-    const remoteHeroes = ss.docs
-      .map((x) => x.data() as Record<string, unknown>)
+    const remoteHeroes = ssDocs
+      .map((x) => x.data())
       .filter((s) => s.grp === 'hero' && s.img && !String(s.img).startsWith('assets/'))
       .map((s) => ({
         title: String(s.title || 'ZAVRA Atelier'),
@@ -275,18 +356,19 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
       wholesaleCatLinks,
       fromFirebase: true,
     };
-  } catch (err) {
-    console.warn('Using bundled ZAVRA catalog (Firebase read fallback):', err);
+  } catch {
     return fallback;
   }
 }
 
 export async function loadCatalogueItemDoc(slugName: string): Promise<CatalogueItemDoc | null> {
   try {
-    const { db } = getFirebase();
-    const snap = await getDoc(doc(db, 'store', 'cit_' + slugName));
-    if (!snap.exists()) return null;
-    return snap.data() as CatalogueItemDoc;
+    const payload = (await fetchJsonWithTimeout(
+      `${FIRESTORE_REST_BASE}/store/${encodeURIComponent('cit_' + slugName)}`,
+    )) as { notFound?: boolean; name?: string; fields?: Record<string, unknown> };
+    if (payload.notFound) return null;
+    const decoded = decodeFirestoreDocument(payload);
+    return decoded ? (decoded.data as unknown as CatalogueItemDoc) : null;
   } catch {
     return null;
   }
@@ -370,7 +452,7 @@ export async function adminDeleteWholesaleProduct(id: string): Promise<void> {
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
   try {
-    const { auth } = getFirebase();
+    const { auth } = ensureAppAndAuth();
     return onAuthStateChanged(auth, cb);
   } catch {
     return () => {};
@@ -378,7 +460,7 @@ export function subscribeAuth(cb: (user: User | null) => void): () => void {
 }
 
 export async function loginWithEmail(email: string, password: string): Promise<User> {
-  const { auth } = getFirebase();
+  const { auth } = ensureAppAndAuth();
   const res = await signInWithEmailAndPassword(auth, email, password);
   return res.user;
 }
@@ -388,7 +470,7 @@ export async function registerWithEmail(
   email: string,
   password: string,
 ): Promise<User> {
-  const { auth } = getFirebase();
+  const { auth } = ensureAppAndAuth();
   const res = await createUserWithEmailAndPassword(auth, email, password);
   if (name) {
     await updateProfile(res.user, { displayName: name });
@@ -397,12 +479,12 @@ export async function registerWithEmail(
 }
 
 export async function loginWithGoogle(): Promise<User> {
-  const { auth } = getFirebase();
+  const { auth } = ensureAppAndAuth();
   const res = await signInWithPopup(auth, new GoogleAuthProvider());
   return res.user;
 }
 
 export async function logoutUser(): Promise<void> {
-  const { auth } = getFirebase();
+  const { auth } = ensureAppAndAuth();
   await signOut(auth);
 }

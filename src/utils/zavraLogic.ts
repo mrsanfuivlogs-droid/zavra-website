@@ -262,3 +262,48 @@ export function mergeWholesaleHeroSlides(
         : `${String(idx + 1).padStart(2, '0')} / ${String(combined.length).padStart(2, '0')} · ${slide.sub}`,
   }));
 }
+
+export function decodeFirestoreValue(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const val = raw as Record<string, unknown>;
+  if ('stringValue' in val) return String(val.stringValue ?? '');
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('nullValue' in val) return null;
+  if ('timestampValue' in val) return String(val.timestampValue ?? '');
+  if ('bytesValue' in val) return String(val.bytesValue ?? '');
+  if ('referenceValue' in val) return String(val.referenceValue ?? '');
+  if ('arrayValue' in val) {
+    const arr = val.arrayValue as { values?: unknown[] } | undefined;
+    return Array.isArray(arr?.values) ? arr.values.map(decodeFirestoreValue) : [];
+  }
+  if ('mapValue' in val) {
+    const map = val.mapValue as { fields?: Record<string, unknown> } | undefined;
+    const out: Record<string, unknown> = {};
+    if (map?.fields && typeof map.fields === 'object') {
+      for (const [k, v] of Object.entries(map.fields)) {
+        out[k] = decodeFirestoreValue(v);
+      }
+    }
+    return out;
+  }
+  return undefined;
+}
+
+export function decodeFirestoreDocument(
+  rawDoc: unknown,
+): { id: string; data: Record<string, unknown> } | null {
+  if (!rawDoc || typeof rawDoc !== 'object') return null;
+  const docObj = rawDoc as { name?: string; fields?: Record<string, unknown> };
+  const name = String(docObj.name || '');
+  const id = name.split('/').pop() || '';
+  if (!id) return null;
+  const data: Record<string, unknown> = {};
+  if (docObj.fields && typeof docObj.fields === 'object') {
+    for (const [k, v] of Object.entries(docObj.fields)) {
+      data[k] = decodeFirestoreValue(v);
+    }
+  }
+  return { id, data };
+}
