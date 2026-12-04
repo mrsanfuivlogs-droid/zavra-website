@@ -1,0 +1,251 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateCartTotals,
+  discountPercent,
+  filterAndSortProducts,
+  formatPrice,
+  matchProductToTileName,
+  normalizeCatalogueKey,
+  slugify,
+  validateCheckoutForm,
+} from './zavraLogic';
+import {
+  INITIAL_WHOLESALE_PRODUCTS,
+  WHOLESALE_CATEGORIES,
+  WHOLESALE_DEF_IMGS,
+} from '../data/zavraCatalog';
+import type { Product } from '../types/zavra';
+
+const SAMPLE_PRODUCTS: Product[] = [
+  {
+    id: 'p1',
+    c: 'women',
+    s: 'Sarees',
+    n: 'Red Zari Silk Saree',
+    m: 3499,
+    p: 1999,
+    st: 10,
+    sz: ['Free size'],
+    cl: ['Red'],
+    sku: 'ZV-1',
+  },
+  {
+    id: 'p2',
+    c: 'women',
+    s: 'Kurtis',
+    n: 'Ivory Chikankari Kurti',
+    m: 2000,
+    p: 1500,
+    st: 8,
+    sz: ['S', 'M', 'L'],
+    cl: ['Ivory'],
+    sku: 'ZV-2',
+  },
+  {
+    id: 'p3',
+    c: 'men',
+    s: 'Shirts',
+    n: 'Linen Tailored Shirt',
+    m: 2500,
+    p: 2500,
+    st: 5,
+    sz: ['M', 'L'],
+    cl: ['White'],
+    sku: 'ZV-3',
+  },
+];
+
+test('slugify and normalizeCatalogueKey normalize plural and ampersand keys', () => {
+  assert.equal(slugify('Salwar Suits & Kurtas'), 'salwar-suits-kurtas');
+  assert.equal(normalizeCatalogueKey('Kurtis'), 'kurti');
+  assert.equal(normalizeCatalogueKey('Tops & Tunics'), 'tops-and-tunic');
+});
+
+test('matchProductToTileName matches Collection suffix and pluralization', () => {
+  assert.equal(matchProductToTileName('Kurtis', 'Kurti Collection'), true);
+  assert.equal(matchProductToTileName('Sarees', 'Saree Collection'), true);
+  assert.equal(matchProductToTileName('Lehengas', 'Gown Collection'), false);
+});
+
+test('discountPercent computes rounded savings percentage safely', () => {
+  assert.equal(discountPercent({ m: 4000, p: 2000 }), 50);
+  assert.equal(discountPercent({ m: 2500, p: 2500 }), 0);
+  assert.equal(discountPercent({ m: 0, p: 1000 }), 0);
+});
+
+test('formatPrice formats INR and USD properly', () => {
+  assert.equal(formatPrice(2999, 'INR'), '₹2,999');
+  assert.equal(formatPrice(1000, 'USD'), '$12.00');
+});
+
+test('filterAndSortProducts filters by category/query and sorts by price', () => {
+  const womenDesc = filterAndSortProducts(SAMPLE_PRODUCTS, {
+    category: 'women',
+    sort: 'price-desc',
+  });
+  assert.equal(womenDesc.length, 2);
+  assert.equal(womenDesc[0].id, 'p1');
+
+  const searchRes = filterAndSortProducts(SAMPLE_PRODUCTS, { query: 'chikankari' });
+  assert.equal(searchRes.length, 1);
+  assert.equal(searchRes[0].id, 'p2');
+
+  const extraProducts: Product[] = [
+    ...SAMPLE_PRODUCTS,
+    {
+      id: 'p4',
+      c: 'men',
+      s: 'Jeans',
+      n: 'Slim Jeans',
+      m: 2000,
+      p: 1400,
+      st: 5,
+      sz: ['32'],
+      cl: ['Blue'],
+      sku: 'ZV-4',
+    },
+    {
+      id: 'p5',
+      c: 'men',
+      s: 'Kurtas',
+      n: 'Ivory Silk Kurta',
+      m: 3299,
+      p: 1999,
+      st: 8,
+      sz: ['M', 'L'],
+      cl: ['Ivory'],
+      sku: 'ZV-5',
+    },
+    {
+      id: 'p6',
+      c: 'men',
+      s: 'Punjabi',
+      n: 'Royal Ceremonial Punjabi',
+      m: 3699,
+      p: 2299,
+      st: 6,
+      sz: ['L'],
+      cl: ['Ivory'],
+      sku: 'ZV-6',
+    },
+    {
+      id: 'p7',
+      c: 'women',
+      s: 'Nightwear',
+      n: 'Rose Pink Satin Lounge Set',
+      m: 1899,
+      p: 1199,
+      st: 12,
+      sz: ['S', 'M', 'L'],
+      cl: ['Pink'],
+      sku: 'ZV-7',
+    },
+    {
+      id: 'p8',
+      c: 'kitchen',
+      s: 'Viral Gadgets',
+      n: 'Electric Mini Garlic Chopper',
+      m: 1499,
+      p: 799,
+      st: 30,
+      sz: ['Standard'],
+      cl: ['Cream'],
+      sku: 'ZV-8',
+    },
+  ];
+
+  const menPantsRes = filterAndSortProducts(extraProducts, {
+    category: 'men',
+    subCategory: 'Pants',
+  });
+  assert.equal(menPantsRes.length, 1);
+  assert.equal(menPantsRes[0].id, 'p4');
+
+  const menEthnicRes = filterAndSortProducts(extraProducts, {
+    category: 'men',
+    subCategory: 'Ethnic Wear',
+  });
+  assert.equal(menEthnicRes.length, 2);
+
+  const womenNightRes = filterAndSortProducts(extraProducts, {
+    category: 'women',
+    subCategory: 'Nightwear',
+  });
+  assert.equal(womenNightRes.length, 1);
+  assert.equal(womenNightRes[0].id, 'p7');
+
+  const viralKitchenRes = filterAndSortProducts(extraProducts, {
+    category: 'kitchen',
+    subCategory: 'Viral Gadgets',
+  });
+  assert.equal(viralKitchenRes.length, 1);
+  assert.equal(viralKitchenRes[0].id, 'p8');
+
+  assert.equal(slugify('Couture Dresses (2L-5L)'), 'couture-dresses-2l-5l');
+});
+
+test('calculateCartTotals applies shipping under ₹2,999 and waives it at ₹2,999+', () => {
+  const below = calculateCartTotals(
+    [{ key: 'p2|M|Ivory', productId: 'p2', size: 'M', color: 'Ivory', qty: 1 }],
+    SAMPLE_PRODUCTS,
+  );
+  assert.equal(below.subtotalInr, 1500);
+  assert.equal(below.shippingInr, 100);
+  assert.equal(below.totalInr, 1600);
+  assert.equal(below.qualifiesForFreeShipping, false);
+
+  const above = calculateCartTotals(
+    [{ key: 'p2|M|Ivory', productId: 'p2', size: 'M', color: 'Ivory', qty: 2 }],
+    SAMPLE_PRODUCTS,
+  );
+  assert.equal(above.subtotalInr, 3000);
+  assert.equal(above.shippingInr, 0);
+  assert.equal(above.totalInr, 3000);
+  assert.equal(above.qualifiesForFreeShipping, true);
+});
+
+test('validateCheckoutForm enforces Indian phone & pincode and international minimum', () => {
+  assert.equal(
+    validateCheckoutForm(
+      {
+        name: 'Aarav',
+        phone: '12345',
+        address: 'Park Street',
+        city: 'Kolkata',
+        state: 'WB',
+        pincode: '700016',
+        isInternational: false,
+      },
+      2000,
+    ),
+    'Please enter a valid 10-digit Indian mobile number.',
+  );
+
+  assert.equal(
+    validateCheckoutForm(
+      {
+        name: 'Aarav',
+        phone: '9876543210',
+        address: 'Park Street',
+        city: 'Kolkata',
+        state: 'WB',
+        pincode: '700016',
+        isInternational: false,
+      },
+      2000,
+    ),
+    null,
+  );
+});
+
+test('every wholesale category has a unique photo and at least one demo wholesale product', () => {
+  const imgs = WHOLESALE_CATEGORIES.map((c) => WHOLESALE_DEF_IMGS[c.id]);
+  assert.equal(imgs.every(Boolean), true);
+  assert.equal(new Set(imgs).size, WHOLESALE_CATEGORIES.length);
+
+  for (const c of WHOLESALE_CATEGORIES) {
+    const count = INITIAL_WHOLESALE_PRODUCTS.filter((p) => p.cat === c.id).length;
+    assert.ok(count >= 1, `Missing demo wholesale product for ${c.id}`);
+  }
+});

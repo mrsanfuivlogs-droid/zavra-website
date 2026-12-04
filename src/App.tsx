@@ -1,0 +1,492 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useState } from 'react';
+import { Home, MessageCircle, Search, User as UserIcon } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import type {
+  CartEntry,
+  CategoryGroup,
+  CurrencyCode,
+  HeroSlide,
+  HomeSection,
+  Product,
+  WholesaleBanner,
+  WholesaleProduct,
+} from './types/zavra';
+import {
+  BIZ,
+  DEFAULT_HOME_SECTIONS,
+  HERO_SLIDES,
+  INITIAL_CATEGORIES,
+  INITIAL_PRODUCTS,
+  INITIAL_WHOLESALE_PRODUCTS,
+} from './data/zavraCatalog';
+import { loadLiveStore, subscribeAuth } from './services/firebaseService';
+import { buildWhatsAppUrl } from './utils/zavraLogic';
+import { Header } from './components/Header';
+import { HomePage } from './components/HomePage';
+import { CatalogViews } from './components/CatalogViews';
+import { ProductDetailPage } from './components/ProductDetailPage';
+import { WholesalePage } from './components/WholesalePage';
+import {
+  AccountModal,
+  CartView,
+  CheckoutView,
+  InfoPolicyView,
+} from './components/CartCheckoutViews';
+import { Footer } from './components/Footer';
+
+const STORAGE_KEYS = {
+  cart: 'zv_cart_v2',
+  wishlist: 'zv_wl_v2',
+  wholesaleCart: 'zv_wc_v2',
+  currency: 'zv_cur_v2',
+};
+
+function readStorageJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  const [hash, setHash] = useState<string>(() =>
+    window.location.hash.replace(/^#/, ''),
+  );
+  const [currency, setCurrency] = useState<CurrencyCode>(() =>
+    readStorageJson<CurrencyCode>(STORAGE_KEYS.currency, 'INR'),
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Store catalog state (initialized with demo products across Ladies, Men's, Baby & Kids, Kitchen & Home Decor)
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [categories, setCategories] = useState<CategoryGroup[]>(INITIAL_CATEGORIES);
+  const [homeSections, setHomeSections] = useState<HomeSection[]>(DEFAULT_HOME_SECTIONS);
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(HERO_SLIDES);
+  const [wholesaleProducts, setWholesaleProducts] = useState<WholesaleProduct[]>(INITIAL_WHOLESALE_PRODUCTS);
+  const [wholesaleBanners, setWholesaleBanners] = useState<WholesaleBanner[]>([]);
+  const [wholesaleSubCats, setWholesaleSubCats] = useState<Record<string, string[]>>({});
+  const [wholesaleCatImages, setWholesaleCatImages] = useState<Record<string, string>>({});
+
+  // User cart, wishlist & wholesale cart
+  const [cart, setCart] = useState<CartEntry[]>(() =>
+    readStorageJson<CartEntry[]>(STORAGE_KEYS.cart, []),
+  );
+  const [wishlist, setWishlist] = useState<string[]>(() =>
+    readStorageJson<string[]>(STORAGE_KEYS.wishlist, []),
+  );
+  const [wholesaleCart, setWholesaleCart] = useState<Record<string, number>>(() =>
+    readStorageJson<Record<string, number>>(STORAGE_KEYS.wholesaleCart, {}),
+  );
+
+  // Auth & UI modals
+  const [user, setUser] = useState<User | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Listen to browser hash navigation
+  useEffect(() => {
+    const onHashChange = () => {
+      setHash(window.location.hash.replace(/^#/, ''));
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Load live Firebase store data while preserving demo fallback
+  useEffect(() => {
+    let active = true;
+    loadLiveStore().then((snap) => {
+      if (!active) return;
+      setProducts(snap.products);
+      setCategories(snap.categories);
+      setHomeSections(snap.homeSections);
+      setHeroSlides(snap.heroSlides);
+      setWholesaleProducts(snap.wholesaleProducts);
+      setWholesaleBanners(snap.wholesaleBanners);
+      setWholesaleSubCats(snap.wholesaleSubCats);
+      setWholesaleCatImages(snap.wholesaleCatImages);
+    });
+
+    const unsub = subscribeAuth((u) => {
+      setUser(u);
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  // Persist user preferences & carts
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.wishlist, JSON.stringify(wishlist));
+  }, [wishlist]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.wholesaleCart, JSON.stringify(wholesaleCart));
+  }, [wholesaleCart]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.currency, JSON.stringify(currency));
+  }, [currency]);
+
+  const navigate = (nextHash: string) => {
+    const clean = nextHash.replace(/^#/, '');
+    if (clean === '' || clean === 'home') {
+      window.location.hash = '';
+      setHash('');
+    } else {
+      window.location.hash = clean;
+      setHash(clean);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBack = () => {
+    if (window.history.length > 1 && hash) {
+      window.history.back();
+    } else {
+      navigate('');
+    }
+  };
+
+  const toggleWishlist = (productId: string) => {
+    setWishlist((prev) => {
+      const exists = prev.includes(productId);
+      showToast(exists ? 'Removed from wishlist' : 'Saved to wishlist');
+      return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+    });
+  };
+
+  const handleAddToCart = (
+    product: Product,
+    size: string,
+    color: string,
+    qty: number,
+    goCheckout = false,
+  ) => {
+    const key = `${product.id}|${size}|${color}`;
+    setCart((prev) => {
+      const existing = prev.find((x) => x.key === key);
+      if (existing) {
+        return prev.map((x) =>
+          x.key === key ? { ...x, qty: x.qty + qty } : x,
+        );
+      }
+      return [...prev, { key, productId: product.id, size, color, qty }];
+    });
+    if (goCheckout) {
+      navigate('checkout');
+    } else {
+      showToast(`${product.n} added to bag`);
+    }
+  };
+
+  const handleQuickBuyNow = (product: Product) => {
+    const defaultSize = product.sz?.[0] || 'Standard';
+    const defaultColor = product.cl?.[0] || 'Standard';
+    handleAddToCart(product, defaultSize, defaultColor, 1, true);
+  };
+
+  const handleUpdateCartQty = (key: string, qty: number) => {
+    if (qty <= 0) {
+      setCart((prev) => prev.filter((x) => x.key !== key));
+      return;
+    }
+    setCart((prev) => prev.map((x) => (x.key === key ? { ...x, qty } : x)));
+  };
+
+  const handleRemoveCartEntry = (key: string) => {
+    setCart((prev) => prev.filter((x) => x.key !== key));
+    showToast('Removed from shopping bag');
+  };
+
+  const handleUpdateWholesaleCart = (id: string, qty: number) => {
+    setWholesaleCart((prev) => {
+      const next = { ...prev };
+      if (qty <= 0) delete next[id];
+      else next[id] = qty;
+      return next;
+    });
+  };
+
+  const isWholesaleRoute =
+    hash === 'wholesale' ||
+    hash.startsWith('wc-') ||
+    hash.startsWith('wp-') ||
+    hash === 'wcart';
+
+  const cartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
+
+  const renderMainContent = () => {
+    if (isWholesaleRoute) {
+      if (hash === 'wcart') {
+        return (
+          <WholesalePage
+            mode="cart"
+            currency={currency}
+            wholesaleProducts={wholesaleProducts}
+            wholesaleBanners={wholesaleBanners}
+            wholesaleSubCats={wholesaleSubCats}
+            wholesaleCatImages={wholesaleCatImages}
+            retailProducts={products}
+            wholesaleCart={wholesaleCart}
+            onUpdateWholesaleCart={handleUpdateWholesaleCart}
+            onClearWholesaleCart={() => setWholesaleCart({})}
+            onNavigate={navigate}
+            onToast={showToast}
+          />
+        );
+      }
+      if (hash.startsWith('wp-')) {
+        return (
+          <WholesalePage
+            mode="product"
+            productId={hash.slice(3)}
+            currency={currency}
+            wholesaleProducts={wholesaleProducts}
+            wholesaleBanners={wholesaleBanners}
+            wholesaleSubCats={wholesaleSubCats}
+            wholesaleCatImages={wholesaleCatImages}
+            retailProducts={products}
+            wholesaleCart={wholesaleCart}
+            onUpdateWholesaleCart={handleUpdateWholesaleCart}
+            onClearWholesaleCart={() => setWholesaleCart({})}
+            onNavigate={navigate}
+            onToast={showToast}
+          />
+        );
+      }
+      if (hash.startsWith('wc-')) {
+        return (
+          <WholesalePage
+            mode="category"
+            catId={hash.slice(3)}
+            currency={currency}
+            wholesaleProducts={wholesaleProducts}
+            wholesaleBanners={wholesaleBanners}
+            wholesaleSubCats={wholesaleSubCats}
+            wholesaleCatImages={wholesaleCatImages}
+            retailProducts={products}
+            wholesaleCart={wholesaleCart}
+            onUpdateWholesaleCart={handleUpdateWholesaleCart}
+            onClearWholesaleCart={() => setWholesaleCart({})}
+            onNavigate={navigate}
+            onToast={showToast}
+          />
+        );
+      }
+      return (
+        <WholesalePage
+          mode="home"
+          currency={currency}
+          wholesaleProducts={wholesaleProducts}
+          wholesaleBanners={wholesaleBanners}
+          wholesaleSubCats={wholesaleSubCats}
+          wholesaleCatImages={wholesaleCatImages}
+          retailProducts={products}
+          wholesaleCart={wholesaleCart}
+          onUpdateWholesaleCart={handleUpdateWholesaleCart}
+          onClearWholesaleCart={() => setWholesaleCart({})}
+          onNavigate={navigate}
+          onToast={showToast}
+        />
+      );
+    }
+
+    if (hash === '' || hash === 'home') {
+      return (
+        <HomePage
+          heroSlides={heroSlides}
+          homeSections={homeSections}
+          products={products}
+          currency={currency}
+          wishlist={wishlist}
+          onToggleWishlist={toggleWishlist}
+          onBuyNow={handleQuickBuyNow}
+          onNavigate={navigate}
+        />
+      );
+    }
+
+    if (hash.startsWith('p-')) {
+      return (
+        <ProductDetailPage
+          productId={hash.slice(2)}
+          products={products}
+          currency={currency}
+          wishlist={wishlist}
+          onToggleWishlist={toggleWishlist}
+          onAddToCart={handleAddToCart}
+          onNavigate={navigate}
+          onBack={handleBack}
+        />
+      );
+    }
+
+    if (hash === 'cart') {
+      return (
+        <CartView
+          entries={cart}
+          products={products}
+          currency={currency}
+          onUpdateQty={handleUpdateCartQty}
+          onRemoveEntry={handleRemoveCartEntry}
+          onNavigate={navigate}
+        />
+      );
+    }
+
+    if (hash === 'checkout') {
+      return (
+        <CheckoutView
+          entries={cart}
+          products={products}
+          currency={currency}
+          user={user}
+          onOrderComplete={() => setCart([])}
+          onNavigate={navigate}
+          onToast={showToast}
+        />
+      );
+    }
+
+    if (hash.startsWith('i-')) {
+      return (
+        <InfoPolicyView
+          slug={hash.slice(2)}
+          onBack={handleBack}
+          onNavigate={navigate}
+        />
+      );
+    }
+
+    return (
+      <CatalogViews
+        hash={hash}
+        products={products}
+        categories={categories}
+        homeSections={homeSections}
+        currency={currency}
+        wishlist={wishlist}
+        searchQuery={searchQuery}
+        onToggleWishlist={toggleWishlist}
+        onBuyNow={handleQuickBuyNow}
+        onNavigate={navigate}
+        onBack={handleBack}
+      />
+    );
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#151311] font-sans pb-16 lg:pb-0">
+      {!isWholesaleRoute && (
+        <Header
+          currentHash={hash}
+          currency={currency}
+          onChangeCurrency={setCurrency}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSearchSubmit={() => navigate('search')}
+          cartCount={cartCount}
+          wishlistCount={wishlist.length}
+          userLabel={user?.displayName || user?.email?.split('@')[0] || null}
+          categories={categories}
+          onNavigate={navigate}
+          onOpenAccount={() => setAccountOpen(true)}
+        />
+      )}
+
+      <main className="flex-1">{renderMainContent()}</main>
+
+      <Footer onNavigate={navigate} />
+
+      {/* Mobile Bottom Quick Bar (Matches Reference Screenshots) */}
+      {!isWholesaleRoute && (
+        <nav
+          aria-label="Mobile quick actions"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FFFFFF] border-t border-[#E8E1D9] grid grid-cols-4 h-14 text-[11px] font-medium"
+        >
+          <button
+            type="button"
+            onClick={() => navigate('')}
+            className={`flex flex-col items-center justify-center gap-0.5 ${
+              hash === '' || hash === 'home' ? 'text-[#B83B22] font-semibold' : 'text-[#6B6259]'
+            }`}
+          >
+            <Home className="w-4 h-4" />
+            <span>Home</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('all')}
+            className={`flex flex-col items-center justify-center gap-0.5 ${
+              hash === 'all' || hash === 'search' ? 'text-[#B83B22] font-semibold' : 'text-[#6B6259]'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+            <span>Search</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            className="flex flex-col items-center justify-center gap-0.5 text-[#6B6259]"
+          >
+            <UserIcon className="w-4 h-4" />
+            <span>{user ? 'Account' : 'Login'}</span>
+          </button>
+          <a
+            href={buildWhatsAppUrl(BIZ.wa, 'Hi ZAVRA, I need help with an order.')}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-col items-center justify-center gap-0.5 text-[#15803D]"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Contact Us</span>
+          </a>
+        </nav>
+      )}
+
+      <AccountModal
+        open={accountOpen}
+        user={user}
+        onClose={() => setAccountOpen(false)}
+        onNavigate={navigate}
+        onToast={showToast}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 lg:bottom-5 right-5 z-50 bg-[#151311] text-white border border-[#B83B22] px-5 py-3 rounded-md text-xs font-medium tracking-wide shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

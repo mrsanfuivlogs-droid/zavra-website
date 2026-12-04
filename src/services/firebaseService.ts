@@ -1,0 +1,390 @@
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  GoogleAuthProvider,
+  signOut,
+  updateProfile,
+  type Auth,
+  type User,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  type Firestore,
+} from 'firebase/firestore';
+import type {
+  CatalogueItemDoc,
+  CategoryGroup,
+  HeroSlide,
+  HomeSection,
+  OrderRecord,
+  Product,
+  WholesaleBanner,
+  WholesaleProduct,
+} from '../types/zavra';
+import {
+  DEFAULT_HOME_SECTIONS,
+  HERO_SLIDES,
+  INITIAL_CATEGORIES,
+  INITIAL_PRODUCTS,
+  INITIAL_WHOLESALE_PRODUCTS,
+  WHOLESALE_CATEGORIES,
+} from '../data/zavraCatalog';
+
+// Connected to the user's live ZAVRA Firebase project (zavra-7ee42)
+export const FB_CFG = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDAJ_vKVVriilP29N__xKGQkrKxZqM7_AU',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'zavra-7ee42.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'zavra-7ee42',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'zavra-7ee42.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '922510514582',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:922510514582:web:2c9455278ce383b218a5b7',
+};
+
+let appInstance: FirebaseApp | null = null;
+let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
+
+export function getFirebase() {
+  if (!appInstance) {
+    appInstance = getApps().length ? getApps()[0] : initializeApp(FB_CFG);
+    authInstance = getAuth(appInstance);
+    dbInstance = getFirestore(appInstance);
+  }
+  return { app: appInstance, auth: authInstance!, db: dbInstance! };
+}
+
+export interface StoreSnapshot {
+  products: Product[];
+  categories: CategoryGroup[];
+  homeSections: HomeSection[];
+  heroSlides: HeroSlide[];
+  wholesaleProducts: WholesaleProduct[];
+  wholesaleBanners: WholesaleBanner[];
+  wholesaleSubCats: Record<string, string[]>;
+  wholesaleCatImages: Record<string, string>;
+  wholesaleCatLinks: Record<string, string>;
+  fromFirebase: boolean;
+}
+
+export async function loadLiveStore(): Promise<StoreSnapshot> {
+  const fallback: StoreSnapshot = {
+    products: INITIAL_PRODUCTS,
+    categories: INITIAL_CATEGORIES,
+    homeSections: DEFAULT_HOME_SECTIONS,
+    heroSlides: HERO_SLIDES,
+    wholesaleProducts: INITIAL_WHOLESALE_PRODUCTS,
+    wholesaleBanners: [],
+    wholesaleSubCats: {},
+    wholesaleCatImages: {},
+    wholesaleCatLinks: {},
+    fromFirebase: false,
+  };
+
+  try {
+    const { db } = getFirebase();
+    const [ps, ss, st] = await Promise.all([
+      getDocs(collection(db, 'products')),
+      getDocs(collection(db, 'slides')),
+      getDocs(collection(db, 'store')),
+    ]);
+
+    const ob = (a: { ord?: number }, b: { ord?: number }) => (a.ord || 0) - (b.ord || 0);
+
+    const catDocs = st.docs
+      .filter((x) => x.id.startsWith('cat_'))
+      .map((x) => x.data() as Record<string, unknown>)
+      .sort((a, b) => Number(a.ord || 0) - Number(b.ord || 0));
+
+    // Merge remote categories if present
+    let categories = INITIAL_CATEGORIES;
+    if (catDocs.length > 0) {
+      const grouped = new Map<string, string[]>();
+      for (const c of catDocs) {
+        const grp = String(c.group || 'women');
+        const en = String(c.en || '');
+        if (!en) continue;
+        if (!grouped.has(grp)) grouped.set(grp, []);
+        const arr = grouped.get(grp)!;
+        if (!arr.includes(en)) arr.push(en);
+      }
+      const gn: Record<string, string> = {
+        women: "Women's Fashion",
+        men: "Men's Fashion",
+        kids: 'Kids, Toys & Games',
+        kitchen: 'Kitchen Equipment & Home',
+      };
+      const merged: CategoryGroup[] = [];
+      for (const [id, subs] of grouped.entries()) {
+        merged.push({ id, n: gn[id] || id, subs });
+      }
+      if (merged.length > 0) {
+        categories = merged;
+      }
+    }
+
+    // Parse remote products
+    const remoteProds: Product[] = [];
+    for (const d of ps.docs) {
+      const o = d.data() as Record<string, unknown>;
+      if (o.status === 'pending' || o.status === 'rejected' || o.status === 'Inactive') continue;
+      const matchedCat = catDocs.find((x) => x.id === o.cat || x.en === o.cat);
+      const grp = String(matchedCat?.group || o.grp || 'women');
+      const subName = String(matchedCat?.en || o.cat || 'Sarees');
+      const imgsRaw = Array.isArray(o.imgs)
+        ? (o.imgs as string[])
+        : Array.isArray(o.urls)
+          ? (o.urls as string[])
+          : o.img
+            ? [String(o.img)]
+            : [];
+      const price = Number(o.price || 0);
+      const oldPrice = Number(o.old || 0);
+
+      if (!o.name || !price) continue;
+      remoteProds.push({
+        id: 'f' + d.id,
+        c: grp,
+        s: subName,
+        n: String(o.name),
+        m: oldPrice > price ? oldPrice : price,
+        p: price,
+        st: o.stock == null ? 10 : Number(o.stock),
+        sz: Array.isArray(o.sizes) && o.sizes.length ? (o.sizes as string[]) : ['S', 'M', 'L', 'XL'],
+        cl: Array.isArray(o.colors) && o.colors.length ? (o.colors as string[]) : ['Standard'],
+        sku: String(o.sku || 'ZV-' + d.id.slice(0, 6).toUpperCase()),
+        imgs: imgsRaw.slice(0, 6),
+        brand: String(o.brand || 'ZAVRA'),
+        desc: String(o.desc || ''),
+        mat: o.fabric ? String(o.fabric) : undefined,
+        occ: o.occ ? String(o.occ) : undefined,
+        care: o.care ? String(o.care) : undefined,
+        orig: o.madein ? String(o.madein) : 'India',
+      });
+    }
+
+    // Wholesale docs
+    const wsProds: WholesaleProduct[] = st.docs
+      .filter((x) => x.id.startsWith('wp_'))
+      .map((x) => ({ ...(x.data() as WholesaleProduct), id: x.id }))
+      .filter((p) => p.on !== false)
+      .sort((a, b) => (b.ord || 0) - (a.ord || 0));
+
+    const wsBanners: WholesaleBanner[] = st.docs
+      .filter((x) => x.id.startsWith('wsl_'))
+      .map((x) => ({ ...(x.data() as WholesaleBanner), id: x.id }))
+      .sort(ob);
+
+    const wscatDoc = st.docs.find((x) => x.id === 'wscat');
+    const wholesaleSubCats = wscatDoc ? ((wscatDoc.data().subs || {}) as Record<string, string[]>) : {};
+
+    const wholesaleCatImages: Record<string, string> = {};
+    const wholesaleCatLinks: Record<string, string> = {};
+    for (const d of st.docs.filter((x) => x.id.startsWith('wc_'))) {
+      const data = d.data() as Record<string, unknown>;
+      const cat = String(data.cat || '');
+      if (cat && data.img) wholesaleCatImages[cat] = String(data.img);
+      if (cat && data.link) wholesaleCatLinks[cat] = String(data.link);
+      const found = WHOLESALE_CATEGORIES.find((w) => w.id === cat);
+      if (found && data.name) found.displayName = String(data.name);
+    }
+
+    // Remote home catalogue
+    let homeSections = DEFAULT_HOME_SECTIONS;
+    const hcDoc = st.docs.find((x) => x.id === 'homeCatalogue');
+    if (hcDoc && Number(hcDoc.data().v || 0) >= 2 && Array.isArray(hcDoc.data().sections)) {
+      const remoteSecs = hcDoc.data().sections as HomeSection[];
+      if (remoteSecs.length > 0) {
+        // Fill missing images from our local curated assets so no broken paths appear
+        const localByTile = new Map<string, string>();
+        for (const s of DEFAULT_HOME_SECTIONS) {
+          for (const t of s.tiles) {
+            localByTile.set(t.n.toLowerCase(), t.img);
+            t.sub?.forEach((sub) => localByTile.set(sub.n.toLowerCase(), sub.img));
+          }
+        }
+        homeSections = remoteSecs.map((sec) => ({
+          ...sec,
+          tiles: (sec.tiles || []).map((t) => ({
+            ...t,
+            img:
+              t.img && !t.img.startsWith('assets/')
+                ? t.img
+                : localByTile.get(t.n.toLowerCase()) || t.img || '',
+            sub: t.sub?.map((stTile) => ({
+              ...stTile,
+              img:
+                stTile.img && !stTile.img.startsWith('assets/')
+                  ? stTile.img
+                  : localByTile.get(stTile.n.toLowerCase()) || stTile.img || '',
+            })),
+          })),
+        }));
+      }
+    }
+
+    // Remote hero slides if configured
+    const remoteHeroes = ss.docs
+      .map((x) => x.data() as Record<string, unknown>)
+      .filter((s) => s.grp === 'hero' && s.img)
+      .map((s) => ({
+        title: String(s.title || 'ZAVRA Atelier'),
+        sub: String(s.sub || 'INTERNATIONAL LUXURY EDIT'),
+        link: String(s.link || '#c-women'),
+        img: String(s.img),
+      }));
+
+    return {
+      products: remoteProds.length > 0 ? [...remoteProds, ...INITIAL_PRODUCTS] : INITIAL_PRODUCTS,
+      categories,
+      homeSections,
+      heroSlides: remoteHeroes.length > 0 ? remoteHeroes : HERO_SLIDES,
+      wholesaleProducts: wsProds.length > 0 ? [...wsProds, ...INITIAL_WHOLESALE_PRODUCTS] : INITIAL_WHOLESALE_PRODUCTS,
+      wholesaleBanners: wsBanners,
+      wholesaleSubCats,
+      wholesaleCatImages,
+      wholesaleCatLinks,
+      fromFirebase: true,
+    };
+  } catch (err) {
+    console.warn('Using bundled ZAVRA catalog (Firebase read fallback):', err);
+    return fallback;
+  }
+}
+
+export async function loadCatalogueItemDoc(slugName: string): Promise<CatalogueItemDoc | null> {
+  try {
+    const { db } = getFirebase();
+    const snap = await getDoc(doc(db, 'store', 'cit_' + slugName));
+    if (!snap.exists()) return null;
+    return snap.data() as CatalogueItemDoc;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitOrderToFirebase(order: OrderRecord): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'orders', order.id), order);
+}
+
+export async function adminLoadAllOrders(): Promise<OrderRecord[]> {
+  try {
+    const { db } = getFirebase();
+    const snap = await getDocs(collection(db, 'orders'));
+    return snap.docs
+      .map((d) => ({ ...(d.data() as OrderRecord), id: d.id }))
+      .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function adminUpdateOrderStatus(orderId: string, status: string): Promise<void> {
+  const { db } = getFirebase();
+  await updateDoc(doc(db, 'orders', orderId), { status });
+}
+
+export async function adminSaveProduct(prod: {
+  id?: string;
+  name: string;
+  cat: string;
+  grp: string;
+  price: number;
+  old: number;
+  stock: number;
+  desc: string;
+  img: string;
+}): Promise<string> {
+  const { db } = getFirebase();
+  const payload = {
+    name: prod.name,
+    cat: prod.cat,
+    grp: prod.grp,
+    price: prod.price,
+    old: prod.old,
+    stock: prod.stock,
+    desc: prod.desc,
+    img: prod.img,
+    imgs: prod.img ? [prod.img] : [],
+    status: 'Active',
+    ord: Date.now(),
+  };
+  if (prod.id) {
+    const cleanId = prod.id.replace(/^f/, '');
+    await updateDoc(doc(db, 'products', cleanId), payload);
+    return cleanId;
+  }
+  const ref = await addDoc(collection(db, 'products'), payload);
+  return ref.id;
+}
+
+export async function adminDeleteProduct(id: string): Promise<void> {
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'products', id.replace(/^f/, '')));
+}
+
+export async function adminSaveHomeCatalogue(sections: HomeSection[]): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', 'homeCatalogue'), { sections, v: 2 });
+}
+
+export async function adminSaveWholesaleProduct(prod: WholesaleProduct): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', prod.id), prod);
+}
+
+export async function adminDeleteWholesaleProduct(id: string): Promise<void> {
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'store', id));
+}
+
+export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  try {
+    const { auth } = getFirebase();
+    return onAuthStateChanged(auth, cb);
+  } catch {
+    return () => {};
+  }
+}
+
+export async function loginWithEmail(email: string, password: string): Promise<User> {
+  const { auth } = getFirebase();
+  const res = await signInWithEmailAndPassword(auth, email, password);
+  return res.user;
+}
+
+export async function registerWithEmail(
+  name: string,
+  email: string,
+  password: string,
+): Promise<User> {
+  const { auth } = getFirebase();
+  const res = await createUserWithEmailAndPassword(auth, email, password);
+  if (name) {
+    await updateProfile(res.user, { displayName: name });
+  }
+  return res.user;
+}
+
+export async function loginWithGoogle(): Promise<User> {
+  const { auth } = getFirebase();
+  const res = await signInWithPopup(auth, new GoogleAuthProvider());
+  return res.user;
+}
+
+export async function logoutUser(): Promise<void> {
+  const { auth } = getFirebase();
+  await signOut(auth);
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ZAVRA — International Luxury Fashion House",
+  "description": "ZAVRA (www.zavra.com) — International luxury Indian & Western couture, curated ladies catalogues, menswear, and global wholesale atelier.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
