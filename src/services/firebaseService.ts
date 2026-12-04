@@ -41,6 +41,7 @@ import {
   INITIAL_WHOLESALE_PRODUCTS,
   WHOLESALE_CATEGORIES,
 } from '../data/zavraCatalog';
+import { withBase } from '../utils/zavraLogic';
 
 // Connected to the user's live ZAVRA Firebase project (zavra-7ee42)
 export const FB_CFG = {
@@ -164,7 +165,7 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
         sz: Array.isArray(o.sizes) && o.sizes.length ? (o.sizes as string[]) : ['S', 'M', 'L', 'XL'],
         cl: Array.isArray(o.colors) && o.colors.length ? (o.colors as string[]) : ['Standard'],
         sku: String(o.sku || 'ZV-' + d.id.slice(0, 6).toUpperCase()),
-        imgs: imgsRaw.slice(0, 6),
+        imgs: imgsRaw.slice(0, 6).map((u) => withBase(String(u))),
         brand: String(o.brand || 'ZAVRA'),
         desc: String(o.desc || ''),
         mat: o.fabric ? String(o.fabric) : undefined,
@@ -183,7 +184,14 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
 
     const wsBanners: WholesaleBanner[] = st.docs
       .filter((x) => x.id.startsWith('wsl_'))
-      .map((x) => ({ ...(x.data() as WholesaleBanner), id: x.id }))
+      .map((x) => {
+        const data = x.data() as WholesaleBanner;
+        return {
+          ...data,
+          id: x.id,
+          img: data.img ? withBase(String(data.img)) : '',
+        };
+      })
       .sort(ob);
 
     const wscatDoc = st.docs.find((x) => x.id === 'wscat');
@@ -220,36 +228,46 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
             ...t,
             img:
               t.img && !t.img.startsWith('assets/')
-                ? t.img
-                : localByTile.get(t.n.toLowerCase()) || t.img || '',
+                ? withBase(t.img)
+                : localByTile.get(t.n.toLowerCase()) || withBase(t.img || ''),
             sub: t.sub?.map((stTile) => ({
               ...stTile,
               img:
                 stTile.img && !stTile.img.startsWith('assets/')
-                  ? stTile.img
-                  : localByTile.get(stTile.n.toLowerCase()) || stTile.img || '',
+                  ? withBase(stTile.img)
+                  : localByTile.get(stTile.n.toLowerCase()) || withBase(stTile.img || ''),
             })),
           })),
         }));
       }
     }
 
-    // Remote hero slides if configured
+    // Remote hero slides if configured (preserve full 10-banner curated lineup unless 10+ remote slides exist)
     const remoteHeroes = ss.docs
       .map((x) => x.data() as Record<string, unknown>)
-      .filter((s) => s.grp === 'hero' && s.img)
+      .filter((s) => s.grp === 'hero' && s.img && !String(s.img).startsWith('assets/'))
       .map((s) => ({
         title: String(s.title || 'ZAVRA Atelier'),
         sub: String(s.sub || 'INTERNATIONAL LUXURY EDIT'),
         link: String(s.link || '#c-women'),
-        img: String(s.img),
+        img: withBase(String(s.img)),
       }));
+
+    const mergedHeroes =
+      remoteHeroes.length >= HERO_SLIDES.length
+        ? remoteHeroes
+        : [
+            ...HERO_SLIDES,
+            ...remoteHeroes.filter(
+              (rh) => !HERO_SLIDES.some((h) => h.img === rh.img || h.title === rh.title),
+            ),
+          ];
 
     return {
       products: remoteProds.length > 0 ? [...remoteProds, ...INITIAL_PRODUCTS] : INITIAL_PRODUCTS,
       categories,
       homeSections,
-      heroSlides: remoteHeroes.length > 0 ? remoteHeroes : HERO_SLIDES,
+      heroSlides: mergedHeroes,
       wholesaleProducts: wsProds.length > 0 ? [...wsProds, ...INITIAL_WHOLESALE_PRODUCTS] : INITIAL_WHOLESALE_PRODUCTS,
       wholesaleBanners: wsBanners,
       wholesaleSubCats,

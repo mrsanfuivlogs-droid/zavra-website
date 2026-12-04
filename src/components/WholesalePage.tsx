@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import type {
   CurrencyCode,
   Product,
@@ -8,14 +9,19 @@ import type {
 import {
   BIZ,
   IM_MAP,
-  WHOLESALE_BANNER_IMG,
   WHOLESALE_CATEGORIES,
   WHOLESALE_COUNTRIES,
   WHOLESALE_DEF_IMGS,
+  WHOLESALE_HERO_SLIDES,
   WHOLESALE_SECTIONS,
   WHOLESALE_STAY_IMG,
 } from '../data/zavraCatalog';
-import { buildWhatsAppUrl, formatPrice } from '../utils/zavraLogic';
+import {
+  buildWhatsAppUrl,
+  formatPrice,
+  mergeWholesaleHeroSlides,
+  withBase,
+} from '../utils/zavraLogic';
 
 interface WholesalePageProps {
   mode: 'home' | 'category' | 'product' | 'cart';
@@ -57,15 +63,28 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
   const [qtyInput, setQtyInput] = useState<number>(1);
   const [cartQtyDrafts, setCartQtyDrafts] = useState<Record<string, number>>({});
 
+  const slides = useMemo(
+    () => mergeWholesaleHeroSlides(wholesaleBanners, WHOLESALE_HERO_SLIDES, 10),
+    [wholesaleBanners],
+  );
+
+  useEffect(() => {
+    if (mode !== 'home' || slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % slides.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [mode, slides.length, slideIndex]);
+
   const getWsCatImg = (id: string): string => {
     const remote = wholesaleCatImages[id];
     if (remote && (remote.startsWith('https://') || remote.startsWith('http://'))) {
       return remote;
     }
-    if (WHOLESALE_DEF_IMGS[id]) return WHOLESALE_DEF_IMGS[id];
+    if (WHOLESALE_DEF_IMGS[id]) return withBase(WHOLESALE_DEF_IMGS[id]);
     const cat = WHOLESALE_CATEGORIES.find((c) => c.id === id);
-    if (cat?.mapTo && IM_MAP[cat.mapTo]) return IM_MAP[cat.mapTo][0];
-    return '/assets/zavra/look_0_kurtis.jpg';
+    if (cat?.mapTo && IM_MAP[cat.mapTo]) return withBase(IM_MAP[cat.mapTo][0]);
+    return withBase('/assets/zavra/look_0_kurtis.jpg');
   };
 
   const wsCartCount = Object.values(wholesaleCart).reduce((a, b) => a + b, 0);
@@ -360,7 +379,9 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     const price = wp?.price ?? rp!.p;
     const unit = wp?.unit || 'piece';
     const moq = wp?.moq || 10;
-    const imgs = (wp?.imgs?.length ? wp.imgs : rp?.imgs) || [getWsCatImg(wp?.cat || 'kurti')];
+    const imgs = (
+      (wp?.imgs?.length ? wp.imgs : rp?.imgs) || [getWsCatImg(wp?.cat || 'kurti')]
+    ).map((u) => withBase(u));
 
     return (
       <div className="min-h-screen bg-[#f8f5fc] text-[#1b1530]">
@@ -534,6 +555,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                     <img
                       src={getWsCatImg(cid)}
                       alt={c.displayName || c.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full aspect-[3/4] object-cover object-top"
                     />
                     <span className="block p-2 text-xs font-bold text-[#1b1530]">
@@ -593,6 +616,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                         <img
                           src={p.imgs?.[0] || getWsCatImg(p.cat)}
                           alt={p.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                         />
                       </div>
@@ -607,41 +632,46 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                         MOQ: {p.moq} {p.unit || 'pcs'} · {p.fabric || 'Atelier Quality'}
                       </small>
                     </button>
-                    <div className="flex gap-1.5 items-center">
-                      <input
-                        type="number"
-                        min={p.moq || 1}
-                        value={qtyVal}
-                        onChange={(e) =>
-                          setCartQtyDrafts((prev) => ({
-                            ...prev,
-                            [p.id]: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                        aria-label={`Quantity for ${p.name}`}
-                        className="w-16 h-9 border border-[#eadcf5] rounded-lg px-2 text-xs font-bold tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onUpdateWholesaleCart(p.id, (wholesaleCart[p.id] || 0) + qtyVal);
-                          onToast(`Added ${qtyVal} ${p.unit || 'pcs'} to Wholesale Cart`);
-                        }}
-                        className="flex-1 h-9 rounded-lg bg-[#5c0a77] hover:bg-[#4a0860] text-white text-[11px] font-bold"
-                      >
-                        Add Cart
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openWhatsApp(
-                            `Hi ZAVRA, I want to place a wholesale order:\n${p.name}\nPrice: ${formatPrice(p.price, currency)}\nQuantity: ${qtyVal}`,
-                          )
-                        }
-                        className="h-9 px-2.5 rounded-lg bg-[#25D366] text-white text-[11px] font-bold"
-                      >
-                        WhatsApp
-                      </button>
+                    <div className="pt-2 border-t border-[#eadcf5] space-y-2">
+                      <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[#4b3a66]">
+                        <span>Order Qty</span>
+                        <input
+                          type="number"
+                          min={p.moq || 1}
+                          value={qtyVal}
+                          onChange={(e) =>
+                            setCartQtyDrafts((prev) => ({
+                              ...prev,
+                              [p.id]: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          aria-label={`Quantity for ${p.name}`}
+                          className="w-20 h-9 border border-[#eadcf5] rounded-lg px-2 text-center text-xs font-bold tabular-nums bg-white text-[#1b1530]"
+                        />
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateWholesaleCart(p.id, (wholesaleCart[p.id] || 0) + qtyVal);
+                            onToast(`Added ${qtyVal} ${p.unit || 'pcs'} to Wholesale Cart`);
+                          }}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#5c0a77] hover:bg-[#4a0860] text-white text-xs font-bold whitespace-nowrap"
+                        >
+                          Add to Cart
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openWhatsApp(
+                              `Hi ZAVRA, I want to place a wholesale order:\n${p.name}\nPrice: ${formatPrice(p.price, currency)}\nQuantity: ${qtyVal}`,
+                            )
+                          }
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold whitespace-nowrap"
+                        >
+                          WhatsApp Order
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -666,6 +696,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                       <img
                         src={rp.imgs?.[0] || getWsCatImg(catId)}
                         alt={rp.n}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full aspect-[4/5] object-cover rounded-xl mb-2"
                       />
                       <b className="block text-sm font-bold text-[#1b1530]">{rp.n}</b>
@@ -693,49 +725,24 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     );
   }
 
-  // Preserved Wholesale Main Landing View (#wholesale)
-  const slides = [
-    ...wholesaleBanners.map((b) => ({
-      type: 'img' as const,
-      img: b.img,
-      link: b.link || '',
-    })),
-    ...(wholesaleBanners.length === 0
-      ? [
-          { type: 'img' as const, img: WHOLESALE_BANNER_IMG, link: '' },
-          {
-            type: 'promo' as const,
-            bg: 'linear-gradient(120deg,#e11d74,#ff8a00)',
-            emoji: '🎁',
-            title: 'Best Offers on Bulk Orders',
-            sub: 'Special wholesale rates. Message us for your best price.',
-          },
-          {
-            type: 'promo' as const,
-            bg: 'linear-gradient(120deg,#0ea5e9,#6366f1)',
-            emoji: '🌍',
-            title: 'Delivery Outside India',
-            sub: 'Bangladesh · Nepal · Bhutan · Japan · USA · Europe · Gulf · Malaysia',
-          },
-          {
-            type: 'promo' as const,
-            bg: 'linear-gradient(120deg,#10b981,#84cc16)',
-            emoji: '🚚',
-            title: 'Free Shipping All India',
-            sub: 'On bulk orders. Fast delivery, trusted seller.',
-          },
-          {
-            type: 'promo' as const,
-            bg: 'linear-gradient(120deg,#f59e0b,#ef4444)',
-            emoji: '🏷️',
-            title: 'Wholesale Price',
-            sub: "Kurti · Saree · Lehenga · Kids Wear · Men's Wear",
-          },
-        ]
-      : []),
-  ];
+  const activeSlide = slides[slideIndex % slides.length] || slides[0];
 
-  const activeSlide = slides[slideIndex % slides.length];
+  const handleSlideNavigate = (link: string) => {
+    const clean = (link || '').replace(/^#/, '').trim();
+    if (!clean) {
+      document.getElementById('ws-catalogue')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (clean === 'ws-catalogue' || clean === 'wscats') {
+      document.getElementById(clean)?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (clean.startsWith('http')) {
+      window.open(clean, '_blank', 'noopener');
+      return;
+    }
+    onNavigate(clean);
+  };
 
   return (
     <div className="min-h-screen bg-[#f8f5fc] text-[#1b1530]">
@@ -765,6 +772,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                     <img
                       src={getWsCatImg(cid)}
                       alt={c.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-8 h-8 rounded-full object-cover object-top shrink-0"
                     />
                     <span className="flex-1 truncate">{c.name}</span>
@@ -778,52 +787,133 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
 
         {/* Main Wholesale Content */}
         <div className="space-y-5 min-w-0">
-          {/* Wholesale Slider */}
-          <div className="relative rounded-2xl overflow-hidden bg-[#fbe4f1]">
-            {activeSlide?.type === 'img' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const el = document.getElementById('wscats');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="block w-full"
-              >
+          {/* Tall Full-HD 10-Slide Wholesale Banner (Clean Unobstructed Photo + Buy Now & 10-Tab Switcher Below) */}
+          <section
+            aria-label="Wholesale featured banners"
+            className="rounded-2xl overflow-hidden border border-[#eadcf5] bg-white shadow-md"
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => handleSlideNavigate(activeSlide?.link || '#ws-catalogue')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleSlideNavigate(activeSlide?.link || '#ws-catalogue');
+                }
+              }}
+              aria-label={`Explore ${activeSlide?.title || 'Wholesale Bulk Catalogue'}`}
+              className="relative w-full h-[420px] sm:h-[540px] lg:h-[600px] bg-[#1b1530] cursor-pointer overflow-hidden"
+            >
+              {activeSlide?.img ? (
                 <img
                   src={activeSlide.img}
-                  alt="Wholesale Fashion at Best Price"
-                  className="w-full h-auto block object-contain"
+                  alt={activeSlide.title}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-top transition-transform duration-700 hover:scale-[1.01]"
                 />
-              </button>
-            ) : (
-              <div
-                className="w-full aspect-[2.7/1] flex items-center justify-between px-8 text-white"
-                style={{ background: activeSlide?.bg }}
-              >
-                <div>
-                  <h2 className="font-sans text-xl sm:text-3xl font-black mb-1">
-                    {activeSlide?.title}
-                  </h2>
-                  <p className="text-xs sm:text-base opacity-95">{activeSlide?.sub}</p>
-                </div>
-                <span className="text-4xl sm:text-6xl">{activeSlide?.emoji}</span>
-              </div>
-            )}
-
-            <div className="flex justify-center gap-1.5 py-2 bg-white/80">
-              {slides.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  aria-label={`Slide ${idx + 1}`}
-                  onClick={() => setSlideIndex(idx)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === slideIndex % slides.length ? 'w-6 bg-[#6200EA]' : 'w-2 bg-[#d6c7a1]'
-                  }`}
-                />
-              ))}
+              ) : (
+                <div className="w-full h-full bg-[#3a1c5a]" />
+              )}
             </div>
-          </div>
+
+            <div className="bg-gradient-to-r from-[#f8f0fc] via-[#fffdf8] to-[#f2ebff] px-4 sm:px-7 py-5 border-t border-[#eadcf5] space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-[11px] sm:text-xs tracking-[0.2em] uppercase text-[#6a0d8a] font-extrabold">
+                    {activeSlide?.sub || '01 / 10 · BULK B2B CATALOGUE'}
+                  </p>
+                  <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-[#1b1530] leading-tight">
+                    {activeSlide?.title || 'ZAVRA Wholesale Bulk Lots'}
+                  </h2>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {slides.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Previous wholesale slide"
+                        onClick={() =>
+                          setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)
+                        }
+                        className="w-9 h-9 rounded-full border border-[#dcc8ef] bg-white hover:border-[#6a0d8a] text-[#1b1530] flex items-center justify-center"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next wholesale slide"
+                        onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                        className="w-9 h-9 rounded-full border border-[#dcc8ef] bg-white hover:border-[#6a0d8a] text-[#1b1530] flex items-center justify-center"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleSlideNavigate(activeSlide?.link || '#ws-catalogue')}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-[#6a0d8a] to-[#d6246e] hover:opacity-95 text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] whitespace-nowrap shadow-sm flex-1 sm:flex-initial"
+                  >
+                    <span>{activeSlide?.cta || 'Buy Now'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {slides.length > 1 && (
+                <div className="pt-3 border-t border-[#eadcf5] space-y-2.5">
+                  <div
+                    role="tablist"
+                    aria-label="Wholesale catalogue banners"
+                    className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+                  >
+                    {slides.map((s, idx) => {
+                      const active = idx === slideIndex % slides.length;
+                      return (
+                        <button
+                          key={s.id || `${s.title}-${idx}`}
+                          role="tab"
+                          aria-selected={active}
+                          type="button"
+                          onClick={() => setSlideIndex(idx)}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 border ${
+                            active
+                              ? 'bg-gradient-to-r from-[#6a0d8a] to-[#d6246e] text-white border-transparent shadow-xs'
+                              : 'bg-white border-[#eadcf5] text-[#4b3a66] hover:border-[#6a0d8a] hover:text-[#1b1530]'
+                          }`}
+                        >
+                          {String(idx + 1).padStart(2, '0')} · {s.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    className="flex items-center justify-center gap-1.5"
+                    aria-label="Wholesale slide indicators"
+                  >
+                    {slides.map((s, idx) => (
+                      <button
+                        key={`ws-dot-${s.id || idx}`}
+                        type="button"
+                        aria-label={`Show wholesale banner ${idx + 1}: ${s.title}`}
+                        onClick={() => setSlideIndex(idx)}
+                        className={`h-1.5 rounded-full transition-all ${
+                          idx === slideIndex % slides.length
+                            ? 'w-7 bg-[#6a0d8a]'
+                            : 'w-2 bg-[#d8c4eb] hover:bg-[#6a0d8a]/50'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
 
           {/* Quick Category Pills */}
           <div className="flex gap-2 overflow-x-auto no-scrollbar py-1">
@@ -886,6 +976,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                           <img
                             src={getWsCatImg(cid)}
                             alt={c.displayName || c.name}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full aspect-[3/4] object-cover object-top"
                           />
                           <span className="text-xs font-semibold p-2 min-h-[40px] flex items-center justify-center text-center leading-tight">
@@ -933,13 +1025,32 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                 href={buildWhatsAppUrl(BIZ.wa, 'Hi ZAVRA, I want to place a bulk order.')}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block rounded-2xl overflow-hidden"
+                className="group relative block rounded-2xl overflow-hidden border border-[#eadcf5] bg-gradient-to-br from-[#ede3fb] to-[#fcebf6] shadow-xs hover:shadow-md transition-shadow aspect-[4/3]"
               >
                 <img
                   src={WHOLESALE_STAY_IMG}
-                  alt="Stay tuned for exciting offers"
-                  className="w-full block"
+                  alt="Stay Connected with ZAVRA — Follow Now"
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-right-top group-hover:scale-[1.03] transition-transform duration-500"
                 />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-r from-[#f3eafc]/95 via-[#f3eafc]/55 to-transparent"
+                />
+                <div className="absolute inset-y-0 left-0 w-[60%] p-4 sm:p-5 xl:p-3 flex flex-col justify-center items-start gap-3 xl:gap-2">
+                  <p className="font-sans text-[22px] sm:text-[28px] xl:text-[15px] font-extrabold text-[#1b1530] leading-[1.12] tracking-tight">
+                    Stay Connected
+                    <span className="block mt-0.5">
+                      with <span className="text-[#5c0a77] tracking-wide">ZAVRA</span>
+                    </span>
+                  </p>
+                  <span className="inline-flex items-center gap-1.5 px-4 py-2 xl:px-3 xl:py-1.5 rounded-full bg-gradient-to-r from-[#5c0a77] to-[#7e22ce] text-white text-xs sm:text-sm xl:text-[11px] font-bold shadow-sm whitespace-nowrap">
+                    <span>Follow Now</span>
+                    <ArrowRight className="w-3.5 h-3.5 xl:w-3 xl:h-3" />
+                  </span>
+                </div>
               </a>
             </div>
           </div>
@@ -1014,6 +1125,8 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                             <img
                               src={p.imgs?.[0] || getWsCatImg(p.cat)}
                               alt={p.name}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                             />
                           </div>
@@ -1034,41 +1147,46 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                           </small>
                         </button>
 
-                        <div className="flex gap-1.5 items-center pt-1 border-t border-[#eadcf5]">
-                          <input
-                            type="number"
-                            min={p.moq || 1}
-                            value={qtyVal}
-                            onChange={(e) =>
-                              setCartQtyDrafts((prev) => ({
-                                ...prev,
-                                [p.id]: Math.max(1, Number(e.target.value) || 1),
-                              }))
-                            }
-                            aria-label={`Quantity for ${p.name}`}
-                            className="w-16 h-9 border border-[#eadcf5] rounded-lg px-2 text-xs font-bold tabular-nums bg-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onUpdateWholesaleCart(p.id, (wholesaleCart[p.id] || 0) + qtyVal);
-                              onToast(`Added ${qtyVal} ${p.unit || 'pcs'} to Wholesale Cart`);
-                            }}
-                            className="flex-1 h-9 rounded-lg bg-[#5c0a77] hover:bg-[#4a0860] text-white text-[11px] font-bold"
-                          >
-                            Add Cart
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openWhatsApp(
-                                `Hi ZAVRA, I want to place a wholesale order:\n${p.name}\nPrice: ${formatPrice(p.price, currency)}\nQuantity: ${qtyVal}`,
-                              )
-                            }
-                            className="h-9 px-2.5 rounded-lg bg-[#25D366] text-white text-[11px] font-bold"
-                          >
-                            WhatsApp
-                          </button>
+                        <div className="pt-2 border-t border-[#eadcf5] space-y-2">
+                          <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[#4b3a66]">
+                            <span>Order Qty</span>
+                            <input
+                              type="number"
+                              min={p.moq || 1}
+                              value={qtyVal}
+                              onChange={(e) =>
+                                setCartQtyDrafts((prev) => ({
+                                  ...prev,
+                                  [p.id]: Math.max(1, Number(e.target.value) || 1),
+                                }))
+                              }
+                              aria-label={`Quantity for ${p.name}`}
+                              className="w-20 h-9 border border-[#eadcf5] rounded-lg px-2 text-center text-xs font-bold tabular-nums bg-white text-[#1b1530]"
+                            />
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateWholesaleCart(p.id, (wholesaleCart[p.id] || 0) + qtyVal);
+                                onToast(`Added ${qtyVal} ${p.unit || 'pcs'} to Wholesale Cart`);
+                              }}
+                              className="w-full h-9 px-2.5 rounded-lg bg-[#5c0a77] hover:bg-[#4a0860] text-white text-xs font-bold whitespace-nowrap"
+                            >
+                              Add to Cart
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openWhatsApp(
+                                  `Hi ZAVRA, I want to place a wholesale order:\n${p.name}\nPrice: ${formatPrice(p.price, currency)}\nQuantity: ${qtyVal}`,
+                                )
+                              }
+                              className="w-full h-9 px-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold whitespace-nowrap"
+                            >
+                              WhatsApp Order
+                            </button>
+                          </div>
                         </div>
                       </article>
                     );

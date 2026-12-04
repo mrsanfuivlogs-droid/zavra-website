@@ -2,7 +2,7 @@ import React from 'react';
 import { Heart } from 'lucide-react';
 import type { CurrencyCode, Product } from '../types/zavra';
 import { CHEX, IM_MAP } from '../data/zavraCatalog';
-import { discountPercent, formatPrice } from '../utils/zavraLogic';
+import { discountPercent, formatPrice, withBase } from '../utils/zavraLogic';
 
 interface ProductCardProps {
   product: Product;
@@ -21,10 +21,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onOpen,
   onBuyNow,
 }) => {
-  const imgUrl =
+  const imgUrl = withBase(
     (product.imgs && product.imgs[0]) ||
-    IM_MAP[`${product.c}|${product.s}`]?.[0] ||
-    '/assets/zavra/look_1_sarees.jpg';
+      IM_MAP[`${product.c}|${product.s}`]?.[0] ||
+      '/assets/zavra/look_1_sarees.jpg',
+  );
   const off = discountPercent(product);
   const colors = (product.cl || []).filter((c) => c && c !== 'Standard').slice(0, 5);
 
@@ -40,6 +41,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <img
             src={imgUrl}
             alt={product.n}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500 ease-out"
           />

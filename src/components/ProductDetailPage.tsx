@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { CurrencyCode, Product } from '../types/zavra';
 import { BIZ, CHEX, IM_MAP } from '../data/zavraCatalog';
-import { buildWhatsAppUrl, discountPercent, formatPrice } from '../utils/zavraLogic';
+import { buildWhatsAppUrl, discountPercent, formatPrice, withBase } from '../utils/zavraLogic';
 import { ProductCard } from './ProductCard';
 
 interface ProductDetailPageProps {
@@ -71,14 +71,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     );
   }
 
-  const baseImgs =
+  const baseImgs = (
     product.imgs && product.imgs.length > 0
       ? product.imgs
-      : [IM_MAP[`${product.c}|${product.s}`]?.[0] || '/assets/zavra/look_1_sarees.jpg'];
-  const colorImgs =
+      : [IM_MAP[`${product.c}|${product.s}`]?.[0] || '/assets/zavra/look_1_sarees.jpg']
+  ).map((u) => withBase(u));
+  const colorImgs = (
     selectedColor && product.cv?.[selectedColor]?.length
       ? product.cv[selectedColor]
-      : baseImgs;
+      : baseImgs
+  ).map((u) => withBase(u));
   const activeImg = colorImgs[imgIdx % colorImgs.length] || baseImgs[0];
   const off = discountPercent(product);
   const isWl = wishlist.includes(product.id);

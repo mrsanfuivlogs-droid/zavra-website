@@ -56,6 +56,14 @@ function readStorageJson<T>(key: string, fallback: T): T {
   }
 }
 
+function writeStorageJson<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota / privacy mode write errors
+  }
+}
+
 export default function App() {
   const [hash, setHash] = useState<string>(() =>
     window.location.hash.replace(/^#/, ''),
@@ -138,19 +146,19 @@ export default function App() {
 
   // Persist user preferences & carts
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart));
+    writeStorageJson(STORAGE_KEYS.cart, cart);
   }, [cart]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.wishlist, JSON.stringify(wishlist));
+    writeStorageJson(STORAGE_KEYS.wishlist, wishlist);
   }, [wishlist]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.wholesaleCart, JSON.stringify(wholesaleCart));
+    writeStorageJson(STORAGE_KEYS.wholesaleCart, wholesaleCart);
   }, [wholesaleCart]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.currency, JSON.stringify(currency));
+    writeStorageJson(STORAGE_KEYS.currency, currency);
   }, [currency]);
 
   const navigate = (nextHash: string) => {

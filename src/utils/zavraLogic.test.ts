@@ -6,14 +6,18 @@ import {
   filterAndSortProducts,
   formatPrice,
   matchProductToTileName,
+  mergeWholesaleHeroSlides,
   normalizeCatalogueKey,
   slugify,
   validateCheckoutForm,
+  withBase,
 } from './zavraLogic';
 import {
+  HERO_SLIDES,
   INITIAL_WHOLESALE_PRODUCTS,
   WHOLESALE_CATEGORIES,
   WHOLESALE_DEF_IMGS,
+  WHOLESALE_HERO_SLIDES,
 } from '../data/zavraCatalog';
 import type { Product } from '../types/zavra';
 
@@ -249,3 +253,56 @@ test('every wholesale category has a unique photo and at least one demo wholesal
     assert.ok(count >= 1, `Missing demo wholesale product for ${c.id}`);
   }
 });
+
+test('withBase prefixes relative asset paths for GitHub Pages without affecting URLs', () => {
+  assert.equal(withBase('/assets/zavra/look_1_sarees.jpg', '/'), '/assets/zavra/look_1_sarees.jpg');
+  assert.equal(
+    withBase('/assets/zavra/look_1_sarees.jpg', '/zavra-website/'),
+    '/zavra-website/assets/zavra/look_1_sarees.jpg',
+  );
+  assert.equal(
+    withBase('/src/assets/images/hero.jpg', '/zavra-website/'),
+    '/zavra-website/src/assets/images/hero.jpg',
+  );
+  assert.equal(
+    withBase('/zavra-website/assets/zavra/look_1_sarees.jpg', '/zavra-website/'),
+    '/zavra-website/assets/zavra/look_1_sarees.jpg',
+  );
+  assert.equal(
+    withBase('https://cdn.example.com/img.jpg', '/zavra-website/'),
+    'https://cdn.example.com/img.jpg',
+  );
+});
+
+test('HERO_SLIDES provides 10 unique Full-HD catalogue banners with Buy Now links', () => {
+  assert.equal(HERO_SLIDES.length, 10);
+  const imgs = HERO_SLIDES.map((s) => s.img);
+  assert.equal(new Set(imgs).size, 10);
+  for (const slide of HERO_SLIDES) {
+    assert.ok(slide.title.length > 0);
+    assert.ok(slide.link.startsWith('#'));
+    assert.ok(slide.cta && slide.cta.toLowerCase().includes('buy now'));
+  }
+});
+
+test('WHOLESALE_HERO_SLIDES & mergeWholesaleHeroSlides guarantee 10 tall bulk banners', () => {
+  assert.equal(WHOLESALE_HERO_SLIDES.length, 10);
+  assert.equal(new Set(WHOLESALE_HERO_SLIDES.map((s) => s.img)).size, 10);
+  for (const slide of WHOLESALE_HERO_SLIDES) {
+    assert.ok(slide.link.startsWith('#wc-'));
+    assert.ok(slide.cta && slide.cta.toLowerCase().includes('buy now'));
+  }
+
+  const fromEmpty = mergeWholesaleHeroSlides([], WHOLESALE_HERO_SLIDES, 10);
+  assert.equal(fromEmpty.length, 10);
+
+  const fromSingleRemote = mergeWholesaleHeroSlides(
+    [{ id: 'wsl_1', slot: 1, img: '/assets/zavra/ws_banner.jpg', link: '#wc-saree' }],
+    WHOLESALE_HERO_SLIDES,
+    10,
+  );
+  assert.equal(fromSingleRemote.length, 10);
+  assert.equal(fromSingleRemote[0].img, '/assets/zavra/ws_banner.jpg');
+});
+
+

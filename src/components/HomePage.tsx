@@ -56,7 +56,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       setSlideIdx((prev) => (prev + 1) % heroSlides.length);
     }, 6000);
     return () => window.clearInterval(timer);
-  }, [heroSlides.length]);
+  }, [heroSlides.length, slideIdx]);
 
   useEffect(() => {
     if (homeSections.length && !homeSections.some((s) => s.id === activeCatalogueTab)) {
@@ -126,7 +126,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* 2. Tall Full-HD Campaign Hero Slider (Clean Unobstructed Photo + Editorial Strip Below) */}
+      {/* 2. Tall Full-HD 10-Slide Campaign Hero Slider (Clean Photo Above + Buy Now & Switch Strip Below) */}
       <section aria-label="Featured Campaign" className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 pb-8">
         <div className="rounded-2xl overflow-hidden border border-[#F2E6DA] bg-[#FFFFFF] shadow-md">
           {/* Pure Unobstructed Full-HD Photo Container */}
@@ -141,7 +141,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               }
             }}
             aria-label={`Explore ${currentHero?.title || "ZAVRA Featured Edit"}`}
-            className="relative w-full h-[460px] sm:h-[580px] lg:h-[680px] bg-[#151311] cursor-pointer overflow-hidden"
+            className="relative w-full h-[500px] sm:h-[620px] lg:h-[740px] bg-[#151311] cursor-pointer overflow-hidden"
           >
             {currentHero?.img ? (
               <img
@@ -155,47 +155,19 @@ export const HomePage: React.FC<HomePageProps> = ({
             )}
           </div>
 
-          {/* Crisp Luxury Editorial Caption & Slider Control Bar Cleanly Below the Full-HD Photo */}
-          <div className="bg-gradient-to-r from-[#FFF5F8] via-[#FFFDF8] to-[#EFF6FF] px-5 sm:px-10 py-5 sm:py-6 border-t border-[#F2E6DA]">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Crisp Editorial Title, 10-Slide Controls & Prominent Buy Now Button Cleanly Below the Photo */}
+          <div className="bg-gradient-to-r from-[#FFF5F8] via-[#FFFDF8] to-[#EFF6FF] px-4 sm:px-8 py-5 sm:py-6 border-t border-[#F2E6DA] space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
-                <p className="text-[11px] sm:text-xs tracking-[0.24em] uppercase text-[#BE185D] font-bold">
+                <p className="text-[11px] sm:text-xs tracking-[0.22em] uppercase text-[#BE185D] font-bold">
                   {currentHero?.sub || 'MAISON ZAVRA · NEW COLLECTION'}
                 </p>
-                <h1 className="font-serif text-3xl sm:text-5xl font-semibold tracking-tight text-[#151311] leading-tight">
+                <h1 className="font-serif text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-[#151311] leading-tight">
                   {currentHero?.title || "Women's Royal Saree Edit"}
                 </h1>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                {heroSlides.length > 1 && (
-                  <div className="flex items-center gap-1.5 bg-[#FFFFFF] border border-[#E8E1D9] p-1 rounded-full shadow-2xs">
-                    {heroSlides.map((s, idx) => {
-                      const shortLabel =
-                        s.id === 'women-saree'
-                          ? "Women's Saree"
-                          : s.id === 'men-punjabi'
-                            ? "Men's Punjabi"
-                            : 'Men & Women Edit';
-                      const active = idx === slideIdx;
-                      return (
-                        <button
-                          key={s.id || idx}
-                          type="button"
-                          onClick={() => setSlideIdx(idx)}
-                          className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
-                            active
-                              ? 'bg-gradient-to-r from-[#BE185D] to-[#B83B22] text-white shadow-xs'
-                              : 'text-[#6B6259] hover:text-[#151311]'
-                          }`}
-                        >
-                          {shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
                 {heroSlides.length > 1 && (
                   <div className="flex items-center gap-1.5">
                     <button
@@ -222,13 +194,57 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleHeroAction(currentHero?.link || '#t-saree-collection')}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#151311] hover:bg-[#BE185D] text-white text-xs sm:text-[13px] font-semibold uppercase tracking-[0.14em] rounded-full transition-colors whitespace-nowrap shadow-xs"
+                  className="inline-flex items-center justify-center gap-2 px-6 sm:px-7 py-3 bg-gradient-to-r from-[#B83B22] to-[#BE185D] hover:opacity-95 text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] rounded-full transition-opacity whitespace-nowrap shadow-sm flex-1 sm:flex-initial"
                 >
-                  <span>{currentHero?.cta || 'Shop Now'}</span>
+                  <span>{currentHero?.cta || 'Buy Now'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
+
+            {heroSlides.length > 1 && (
+              <div className="pt-3 border-t border-[#F2E6DA]/80 space-y-2.5">
+                <div
+                  role="tablist"
+                  aria-label="Featured catalogue banners"
+                  className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+                >
+                  {heroSlides.map((s, idx) => {
+                    const active = idx === slideIdx;
+                    return (
+                      <button
+                        key={s.id || `${s.title}-${idx}`}
+                        role="tab"
+                        aria-selected={active}
+                        type="button"
+                        onClick={() => setSlideIdx(idx)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 border ${
+                          active
+                            ? 'bg-gradient-to-r from-[#BE185D] to-[#B83B22] text-white border-transparent shadow-xs'
+                            : 'bg-white border-[#E8E1D9] text-[#4B433B] hover:border-[#BE185D] hover:text-[#151311]'
+                        }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')} · {s.title}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-center gap-1.5" aria-label="Slide indicators">
+                  {heroSlides.map((s, idx) => (
+                    <button
+                      key={`dot-${s.id || idx}`}
+                      type="button"
+                      aria-label={`Show banner ${idx + 1}: ${s.title}`}
+                      onClick={() => setSlideIdx(idx)}
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === slideIdx ? 'w-7 bg-[#BE185D]' : 'w-2 bg-[#E2D6C8] hover:bg-[#BE185D]/50'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -267,6 +283,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <img
                       src={cat.img}
                       alt={cat.name}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-top rounded-full"
                     />
@@ -365,6 +383,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <img
                         src={tile.img}
                         alt={tile.n}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover object-top group-hover:scale-[1.04] transition-transform duration-500"
                       />
@@ -428,6 +448,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <img
                   src={occ.img}
                   alt={occ.title}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                 />
@@ -469,6 +491,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <img
                   src={edit.img}
                   alt={edit.title}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                 />
@@ -546,6 +570,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <img
                       src={item.img}
                       alt={item.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                     />
@@ -635,6 +661,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <img
                   src={banner.img}
                   alt={banner.title}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-700"
                 />
@@ -673,6 +701,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <img
                     src={card.img}
                     alt={card.title}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                   />
@@ -731,6 +761,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <img
                       src={card.img}
                       alt={card.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className={`w-full h-full object-cover ${card.imgClass || 'object-top'}`}
                     />
@@ -799,6 +831,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <img
                       src={card.img}
                       alt={card.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className={`w-full h-full object-cover ${card.imgClass || 'object-center'}`}
                     />

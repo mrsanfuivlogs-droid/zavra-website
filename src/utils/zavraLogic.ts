@@ -2,7 +2,9 @@ import type {
   CartEntry,
   CheckoutFormInput,
   CurrencyCode,
+  HeroSlide,
   Product,
+  WholesaleBanner,
 } from '../types/zavra';
 
 export const CURRENCY_RATES: Record<CurrencyCode, number> = {
@@ -191,4 +193,72 @@ export function validateCheckoutForm(
 export function buildWhatsAppUrl(phoneDigits: string, message: string): string {
   const cleanDigits = phoneDigits.replace(/\D/g, '');
   return `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
+}
+
+export function getBaseUrl(overrideBase?: string): string {
+  const metaEnv = (import.meta as { env?: { BASE_URL?: string } })?.env;
+  const raw = overrideBase ?? metaEnv?.BASE_URL ?? '/';
+  if (!raw) return '/';
+  return raw.endsWith('/') ? raw : `${raw}/`;
+}
+
+export function withBase(path: string, overrideBase?: string): string {
+  if (!path) return path;
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:') ||
+    path.startsWith('blob:') ||
+    path.startsWith('#')
+  ) {
+    return path;
+  }
+  const base = getBaseUrl(overrideBase);
+  if (base !== '/' && path.startsWith(base)) {
+    return path;
+  }
+  const cleaned = path.replace(/^\/+/, '');
+  return `${base}${cleaned}`;
+}
+
+export function mergeWholesaleHeroSlides(
+  remoteBanners: WholesaleBanner[],
+  defaults: HeroSlide[],
+  targetCount = 10,
+): HeroSlide[] {
+  const mappedRemote: HeroSlide[] = [];
+  for (const [idx, banner] of remoteBanners.entries()) {
+    const rawImg = String(banner.img || '').trim();
+    if (!rawImg || rawImg.startsWith('assets/')) continue;
+    const resolvedImg = withBase(rawImg);
+    if (mappedRemote.some((s) => s.img === resolvedImg)) continue;
+    const link = String(banner.link || '').trim() || '#ws-catalogue';
+    mappedRemote.push({
+      id: banner.id || `ws-remote-${idx}`,
+      title: `Wholesale Mega Lot #${idx + 1}`,
+      sub: `BULK B2B SPECIAL · DIRECT FACTORY PRICING`,
+      cta: 'Buy Now · Bulk Lot',
+      link: link.startsWith('#') ? link : `#${link}`,
+      img: resolvedImg,
+    });
+  }
+
+  const combined = [...mappedRemote];
+  for (const def of defaults) {
+    if (combined.length >= targetCount) break;
+    const resolvedDefImg = def.img ? withBase(def.img) : undefined;
+    if (resolvedDefImg && combined.some((s) => s.img === resolvedDefImg)) continue;
+    combined.push({
+      ...def,
+      img: resolvedDefImg,
+    });
+  }
+
+  return combined.map((slide, idx) => ({
+    ...slide,
+    sub:
+      slide.sub.includes('/ 10')
+        ? slide.sub
+        : `${String(idx + 1).padStart(2, '0')} / ${String(combined.length).padStart(2, '0')} · ${slide.sub}`,
+  }));
 }

@@ -31,6 +31,7 @@ import {
   FREE_COD_THRESHOLD_INR,
   formatPrice,
   validateCheckoutForm,
+  withBase,
 } from '../utils/zavraLogic';
 
 interface CartViewProps {
@@ -115,10 +116,11 @@ export const CartView: React.FC<CartViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-8 space-y-4">
             {resolvedItems.map(({ entry, product }) => {
-              const img =
+              const img = withBase(
                 product.imgs?.[0] ||
-                IM_MAP[`${product.c}|${product.s}`]?.[0] ||
-                '/assets/zavra/look_1_sarees.jpg';
+                  IM_MAP[`${product.c}|${product.s}`]?.[0] ||
+                  '/assets/zavra/look_1_sarees.jpg',
+              );
               return (
                 <div
                   key={entry.key}
