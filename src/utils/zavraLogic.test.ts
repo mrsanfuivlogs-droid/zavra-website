@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateCartTotals,
+  computeAdminSummary,
   decodeFirestoreDocument,
   decodeFirestoreValue,
   discountPercent,
@@ -10,7 +11,10 @@ import {
   matchProductToTileName,
   mergeWholesaleHeroSlides,
   normalizeCatalogueKey,
+  parseCsvList,
   slugify,
+  validateAdminProductForm,
+  validateAdminWholesaleForm,
   validateCheckoutForm,
   withBase,
 } from './zavraLogic';
@@ -355,5 +359,78 @@ test('decodeFirestoreValue and decodeFirestoreDocument decode nested REST payloa
     meta: { on: true },
   });
 });
+
+test('parseCsvList trims, skips blanks, and deduplicates case-insensitively', () => {
+  assert.deepEqual(parseCsvList(' S, M , L, m, , XL '), ['S', 'M', 'L', 'XL']);
+  assert.deepEqual(parseCsvList(''), []);
+});
+
+test('validateAdminProductForm and validateAdminWholesaleForm catch invalid inputs cleanly', () => {
+  assert.equal(
+    validateAdminProductForm({ name: '', cat: 'Sarees', grp: 'women', price: 1999, old: 2999, stock: 5 }),
+    'Product name is required.',
+  );
+  assert.equal(
+    validateAdminProductForm({ name: 'Silk Saree', cat: 'Sarees', grp: 'women', price: 0, old: 2999, stock: 5 }),
+    'Selling price must be greater than ₹0.',
+  );
+  assert.equal(
+    validateAdminProductForm({ name: 'Silk Saree', cat: 'Sarees', grp: 'women', price: 1999, old: 2999, stock: 5 }),
+    null,
+  );
+
+  assert.equal(
+    validateAdminWholesaleForm({ name: 'Lot 1', cat: 'saree', price: 450, moq: 0 }),
+    'Minimum order quantity (MOQ) must be at least 1.',
+  );
+  assert.equal(
+    validateAdminWholesaleForm({ name: 'Lot 1', cat: 'saree', price: 450, moq: 10 }),
+    null,
+  );
+});
+
+test('computeAdminSummary aggregates stock, wholesale, banner, category, and non-cancelled revenue', () => {
+  const summary = computeAdminSummary({
+    products: [
+      ...SAMPLE_PRODUCTS,
+      {
+        id: 'p-out',
+        c: 'women',
+        s: 'Sarees',
+        n: 'Sold Out Saree',
+        m: 3000,
+        p: 2000,
+        st: 0,
+        sz: ['Free'],
+        cl: ['Gold'],
+        sku: 'ZV-OUT',
+        status: 'Inactive',
+      },
+    ],
+    wholesaleProducts: INITIAL_WHOLESALE_PRODUCTS.slice(0, 4),
+    heroSlides: HERO_SLIDES,
+    wholesaleBanners: [{ id: 'wsl_1', slot: 1, img: '/img.jpg' }],
+    categories: [{ subs: ['Sarees', 'Kurtis'] }, { subs: ['Shirts'] }],
+    orders: [
+      { status: 'Pending', total: 2999 },
+      { status: 'Delivered', total: 5000 },
+      { status: 'Cancelled', total: 9999 },
+    ],
+  });
+
+  assert.equal(summary.retailCount, 4);
+  assert.equal(summary.activeRetailCount, 3);
+  assert.equal(summary.lowStockRetailCount, 1);
+  assert.equal(summary.outOfStockRetailCount, 1);
+  assert.equal(summary.wholesaleCount, 4);
+  assert.equal(summary.heroSlideCount, 10);
+  assert.equal(summary.wholesaleBannerCount, 1);
+  assert.equal(summary.categoryGroupCount, 2);
+  assert.equal(summary.subCategoryCount, 3);
+  assert.equal(summary.orderCount, 3);
+  assert.equal(summary.pendingOrderCount, 1);
+  assert.equal(summary.totalOrderRevenueInr, 7999);
+});
+
 
 

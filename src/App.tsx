@@ -7,12 +7,14 @@ import React, { useEffect, useState } from 'react';
 import { Home, MessageCircle, Search, User as UserIcon } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
+  AdminSectionTab,
   CartEntry,
   CategoryGroup,
   CurrencyCode,
   HeroSlide,
   HomeSection,
   Product,
+  SiteConfig,
   WholesaleBanner,
   WholesaleProduct,
 } from './types/zavra';
@@ -24,13 +26,18 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_WHOLESALE_PRODUCTS,
 } from './data/zavraCatalog';
-import { loadLiveStore, subscribeAuth } from './services/firebaseService';
+import {
+  DEFAULT_SITE_CONFIG,
+  loadLiveStore,
+  subscribeAuth,
+} from './services/firebaseService';
 import { buildWhatsAppUrl } from './utils/zavraLogic';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
 import { CatalogViews } from './components/CatalogViews';
 import { ProductDetailPage } from './components/ProductDetailPage';
 import { WholesalePage } from './components/WholesalePage';
+import { AdminPage } from './components/AdminPage';
 import {
   AccountModal,
   CartView,
@@ -82,6 +89,8 @@ export default function App() {
   const [wholesaleBanners, setWholesaleBanners] = useState<WholesaleBanner[]>([]);
   const [wholesaleSubCats, setWholesaleSubCats] = useState<Record<string, string[]>>({});
   const [wholesaleCatImages, setWholesaleCatImages] = useState<Record<string, string>>({});
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [fromFirebase, setFromFirebase] = useState(false);
 
   // User cart, wishlist & wholesale cart
   const [cart, setCart] = useState<CartEntry[]>(() =>
@@ -119,6 +128,20 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const refreshStore = async () => {
+    const snap = await loadLiveStore();
+    setProducts(snap.products);
+    setCategories(snap.categories);
+    setHomeSections(snap.homeSections);
+    setHeroSlides(snap.heroSlides);
+    setWholesaleProducts(snap.wholesaleProducts);
+    setWholesaleBanners(snap.wholesaleBanners);
+    setWholesaleSubCats(snap.wholesaleSubCats);
+    setWholesaleCatImages(snap.wholesaleCatImages);
+    setSiteConfig(snap.siteConfig);
+    setFromFirebase(snap.fromFirebase);
+  };
+
   // Load live Firebase store data while preserving demo fallback
   useEffect(() => {
     let active = true;
@@ -132,6 +155,8 @@ export default function App() {
       setWholesaleBanners(snap.wholesaleBanners);
       setWholesaleSubCats(snap.wholesaleSubCats);
       setWholesaleCatImages(snap.wholesaleCatImages);
+      setSiteConfig(snap.siteConfig);
+      setFromFirebase(snap.fromFirebase);
     });
 
     const unsub = subscribeAuth((u) => {
@@ -241,6 +266,9 @@ export default function App() {
     });
   };
 
+  const isAdminRoute = hash === 'admin' || hash.startsWith('admin-');
+  const adminTabFromHash = (hash.startsWith('admin-') ? hash.slice(6) : 'overview') as AdminSectionTab;
+
   const isWholesaleRoute =
     hash === 'wholesale' ||
     hash.startsWith('wc-') ||
@@ -250,6 +278,36 @@ export default function App() {
   const cartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
 
   const renderMainContent = () => {
+    if (isAdminRoute) {
+      return (
+        <AdminPage
+          initialTab={adminTabFromHash}
+          user={user}
+          fromFirebase={fromFirebase}
+          currency={currency}
+          products={products}
+          categories={categories}
+          homeSections={homeSections}
+          heroSlides={heroSlides}
+          wholesaleProducts={wholesaleProducts}
+          wholesaleBanners={wholesaleBanners}
+          wholesaleCatImages={wholesaleCatImages}
+          siteConfig={siteConfig}
+          onUpdateProducts={setProducts}
+          onUpdateCategories={setCategories}
+          onUpdateHomeSections={setHomeSections}
+          onUpdateHeroSlides={setHeroSlides}
+          onUpdateWholesaleProducts={setWholesaleProducts}
+          onUpdateWholesaleBanners={setWholesaleBanners}
+          onUpdateWholesaleCatImages={setWholesaleCatImages}
+          onUpdateSiteConfig={setSiteConfig}
+          onRefreshStore={refreshStore}
+          onNavigate={navigate}
+          onToast={showToast}
+        />
+      );
+    }
+
     if (isWholesaleRoute) {
       if (hash === 'wcart') {
         return (
@@ -410,8 +468,12 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#151311] font-sans pb-16 lg:pb-0">
-      {!isWholesaleRoute && (
+    <div
+      className={`min-h-screen flex flex-col bg-[#FFFFFF] text-[#151311] font-sans ${
+        isAdminRoute ? '' : 'pb-16 lg:pb-0'
+      }`}
+    >
+      {!isWholesaleRoute && !isAdminRoute && (
         <Header
           currentHash={hash}
           currency={currency}
@@ -430,10 +492,10 @@ export default function App() {
 
       <main className="flex-1">{renderMainContent()}</main>
 
-      <Footer onNavigate={navigate} />
+      {!isAdminRoute && <Footer siteConfig={siteConfig} onNavigate={navigate} />}
 
       {/* Mobile Bottom Quick Bar (Matches Reference Screenshots) */}
-      {!isWholesaleRoute && (
+      {!isWholesaleRoute && !isAdminRoute && (
         <nav
           aria-label="Mobile quick actions"
           className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FFFFFF] border-t border-[#E8E1D9] grid grid-cols-4 h-14 text-[11px] font-medium"
@@ -467,7 +529,7 @@ export default function App() {
             <span>{user ? 'Account' : 'Login'}</span>
           </button>
           <a
-            href={buildWhatsAppUrl(BIZ.wa, 'Hi ZAVRA, I need help with an order.')}
+            href={buildWhatsAppUrl(siteConfig.whatsapp || BIZ.wa, 'Hi ZAVRA, I need help with an order.')}
             target="_blank"
             rel="noopener noreferrer"
             className="flex flex-col items-center justify-center gap-0.5 text-[#15803D]"

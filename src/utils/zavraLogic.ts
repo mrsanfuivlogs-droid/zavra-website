@@ -5,6 +5,7 @@ import type {
   HeroSlide,
   Product,
   WholesaleBanner,
+  WholesaleProduct,
 } from '../types/zavra';
 
 export const CURRENCY_RATES: Record<CurrencyCode, number> = {
@@ -307,3 +308,132 @@ export function decodeFirestoreDocument(
   }
   return { id, data };
 }
+
+export function parseCsvList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(raw || '').split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export interface AdminProductFormInput {
+  name: string;
+  cat: string;
+  grp: string;
+  price: number;
+  old: number;
+  stock: number;
+}
+
+export function validateAdminProductForm(input: AdminProductFormInput): string | null {
+  if (!input.name.trim()) return 'Product name is required.';
+  if (!input.grp.trim()) return 'Department group is required.';
+  if (!input.cat.trim()) return 'Subcategory is required.';
+  if (!Number.isFinite(input.price) || input.price <= 0) {
+    return 'Selling price must be greater than ₹0.';
+  }
+  if (!Number.isFinite(input.stock) || input.stock < 0) {
+    return 'Stock quantity cannot be negative.';
+  }
+  return null;
+}
+
+export interface AdminWholesaleFormInput {
+  name: string;
+  cat: string;
+  price: number;
+  moq: number;
+}
+
+export function validateAdminWholesaleForm(input: AdminWholesaleFormInput): string | null {
+  if (!input.name.trim()) return 'Wholesale product name is required.';
+  if (!input.cat.trim()) return 'Wholesale category is required.';
+  if (!Number.isFinite(input.price) || input.price <= 0) {
+    return 'Wholesale rate must be greater than ₹0.';
+  }
+  if (!Number.isFinite(input.moq) || input.moq < 1) {
+    return 'Minimum order quantity (MOQ) must be at least 1.';
+  }
+  return null;
+}
+
+export interface AdminSummaryStats {
+  retailCount: number;
+  activeRetailCount: number;
+  lowStockRetailCount: number;
+  outOfStockRetailCount: number;
+  wholesaleCount: number;
+  activeWholesaleCount: number;
+  heroSlideCount: number;
+  wholesaleBannerCount: number;
+  categoryGroupCount: number;
+  subCategoryCount: number;
+  orderCount: number;
+  pendingOrderCount: number;
+  totalOrderRevenueInr: number;
+}
+
+export function computeAdminSummary(input: {
+  products: Product[];
+  wholesaleProducts: WholesaleProduct[];
+  heroSlides: HeroSlide[];
+  wholesaleBanners: WholesaleBanner[];
+  categories: { subs: string[] }[];
+  orders: { status?: string; total?: number }[];
+}): AdminSummaryStats {
+  let activeRetailCount = 0;
+  let lowStockRetailCount = 0;
+  let outOfStockRetailCount = 0;
+
+  for (const p of input.products) {
+    const isActive = !p.status || p.status === 'Active';
+    if (isActive) activeRetailCount += 1;
+    if ((p.st ?? 0) <= 0) {
+      outOfStockRetailCount += 1;
+    } else if ((p.st ?? 0) <= 5) {
+      lowStockRetailCount += 1;
+    }
+  }
+
+  const activeWholesaleCount = input.wholesaleProducts.filter((w) => w.on !== false).length;
+  const subCategoryCount = input.categories.reduce(
+    (sum, group) => sum + (Array.isArray(group.subs) ? group.subs.length : 0),
+    0,
+  );
+
+  let pendingOrderCount = 0;
+  let totalOrderRevenueInr = 0;
+  for (const ord of input.orders) {
+    const status = String(ord.status || 'Pending').toLowerCase();
+    if (status === 'pending' || status === 'confirmed' || status === 'packed') {
+      pendingOrderCount += 1;
+    }
+    if (status !== 'cancelled') {
+      totalOrderRevenueInr += Number(ord.total || 0);
+    }
+  }
+
+  return {
+    retailCount: input.products.length,
+    activeRetailCount,
+    lowStockRetailCount,
+    outOfStockRetailCount,
+    wholesaleCount: input.wholesaleProducts.length,
+    activeWholesaleCount,
+    heroSlideCount: input.heroSlides.length,
+    wholesaleBannerCount: input.wholesaleBanners.length,
+    categoryGroupCount: input.categories.length,
+    subCategoryCount,
+    orderCount: input.orders.length,
+    pendingOrderCount,
+    totalOrderRevenueInr,
+  };
+}
+

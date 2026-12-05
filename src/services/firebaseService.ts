@@ -30,10 +30,12 @@ import type {
   HomeSection,
   OrderRecord,
   Product,
+  SiteConfig,
   WholesaleBanner,
   WholesaleProduct,
 } from '../types/zavra';
 import {
+  BIZ,
   DEFAULT_HOME_SECTIONS,
   HERO_SLIDES,
   INITIAL_CATEGORIES,
@@ -148,6 +150,26 @@ async function fetchFirestoreCollectionRest(colName: string): Promise<DecodedDoc
   return docs;
 }
 
+export const DEFAULT_SITE_CONFIG: SiteConfig = {
+  storeName: 'ZAVRA',
+  tagline: 'International Luxury Fashion House',
+  supportEmail: BIZ.email,
+  whatsapp: BIZ.wa,
+  address: 'Kolkata & Mumbai Atelier, India',
+  phones: BIZ.phones,
+  codOn: true,
+  upiOn: true,
+  walletOn: true,
+  bankOn: true,
+  returnsOn: true,
+  featShop: true,
+  featWish: true,
+  featChat: true,
+  featGuest: true,
+  featOffers: true,
+  featNotif: true,
+};
+
 export interface StoreSnapshot {
   products: Product[];
   categories: CategoryGroup[];
@@ -158,6 +180,7 @@ export interface StoreSnapshot {
   wholesaleSubCats: Record<string, string[]>;
   wholesaleCatImages: Record<string, string>;
   wholesaleCatLinks: Record<string, string>;
+  siteConfig: SiteConfig;
   fromFirebase: boolean;
 }
 
@@ -172,6 +195,7 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
     wholesaleSubCats: {},
     wholesaleCatImages: {},
     wholesaleCatLinks: {},
+    siteConfig: DEFAULT_SITE_CONFIG,
     fromFirebase: false,
   };
 
@@ -324,12 +348,17 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
     }
 
     // Remote hero slides if configured (preserve full 10-banner curated lineup unless 10+ remote slides exist)
-    const remoteHeroes = ssDocs
-      .map((x) => x.data())
-      .filter((s) => s.grp === 'hero' && s.img && !String(s.img).startsWith('assets/'))
-      .map((s) => ({
+    const remoteHeroes: HeroSlide[] = ssDocs
+      .map((x) => ({ docId: x.id, ...x.data() }))
+      .filter(
+        (s: Record<string, unknown>) =>
+          s.grp === 'hero' && s.img && !String(s.img).startsWith('assets/'),
+      )
+      .map((s: Record<string, unknown>) => ({
+        id: String(s.docId || ''),
         title: String(s.title || 'ZAVRA Atelier'),
         sub: String(s.sub || 'INTERNATIONAL LUXURY EDIT'),
+        cta: s.cta ? String(s.cta) : 'Buy Now',
         link: String(s.link || '#c-women'),
         img: withBase(String(s.img)),
       }));
@@ -344,6 +373,31 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
             ),
           ];
 
+    const siteDoc = stDocs.find((x) => x.id === 'site')?.data();
+    const siteConfig: SiteConfig = siteDoc
+      ? {
+          storeName: String(siteDoc.storeName || DEFAULT_SITE_CONFIG.storeName),
+          tagline: String(siteDoc.tagline || DEFAULT_SITE_CONFIG.tagline),
+          supportEmail: String(siteDoc.supportEmail || DEFAULT_SITE_CONFIG.supportEmail),
+          whatsapp: String(siteDoc.whatsapp || DEFAULT_SITE_CONFIG.whatsapp),
+          address: String(siteDoc.address || DEFAULT_SITE_CONFIG.address),
+          phones: Array.isArray(siteDoc.phones)
+            ? (siteDoc.phones as string[])
+            : DEFAULT_SITE_CONFIG.phones,
+          codOn: siteDoc.codOn !== false,
+          upiOn: siteDoc.upiOn !== false,
+          walletOn: siteDoc.walletOn !== false,
+          bankOn: siteDoc.bankOn !== false,
+          returnsOn: siteDoc.returnsOn !== false,
+          featShop: siteDoc.featShop !== false,
+          featWish: siteDoc.featWish !== false,
+          featChat: siteDoc.featChat !== false,
+          featGuest: siteDoc.featGuest !== false,
+          featOffers: siteDoc.featOffers !== false,
+          featNotif: siteDoc.featNotif !== false,
+        }
+      : DEFAULT_SITE_CONFIG;
+
     return {
       products: remoteProds.length > 0 ? [...remoteProds, ...INITIAL_PRODUCTS] : INITIAL_PRODUCTS,
       categories,
@@ -354,6 +408,7 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
       wholesaleSubCats,
       wholesaleCatImages,
       wholesaleCatLinks,
+      siteConfig,
       fromFirebase: true,
     };
   } catch {
@@ -406,8 +461,20 @@ export async function adminSaveProduct(prod: {
   stock: number;
   desc: string;
   img: string;
+  imgs?: string[];
+  sku?: string;
+  sizes?: string[];
+  colors?: string[];
+  fabric?: string;
+  occ?: string;
+  care?: string;
+  madein?: string;
+  brand?: string;
+  status?: string;
 }): Promise<string> {
   const { db } = getFirebase();
+  const gallery =
+    prod.imgs && prod.imgs.length > 0 ? prod.imgs : prod.img ? [prod.img] : [];
   const payload = {
     name: prod.name,
     cat: prod.cat,
@@ -416,14 +483,22 @@ export async function adminSaveProduct(prod: {
     old: prod.old,
     stock: prod.stock,
     desc: prod.desc,
-    img: prod.img,
-    imgs: prod.img ? [prod.img] : [],
-    status: 'Active',
+    img: gallery[0] || prod.img || '',
+    imgs: gallery,
+    sku: prod.sku || `ZV-${Date.now().toString().slice(-6)}`,
+    sizes: prod.sizes && prod.sizes.length ? prod.sizes : ['S', 'M', 'L', 'XL'],
+    colors: prod.colors && prod.colors.length ? prod.colors : ['Standard'],
+    fabric: prod.fabric || '',
+    occ: prod.occ || '',
+    care: prod.care || '',
+    madein: prod.madein || 'India',
+    brand: prod.brand || 'ZAVRA',
+    status: prod.status || 'Active',
     ord: Date.now(),
   };
-  if (prod.id) {
+  if (prod.id && prod.id.startsWith('f')) {
     const cleanId = prod.id.replace(/^f/, '');
-    await updateDoc(doc(db, 'products', cleanId), payload);
+    await setDoc(doc(db, 'products', cleanId), payload, { merge: true });
     return cleanId;
   }
   const ref = await addDoc(collection(db, 'products'), payload);
@@ -448,6 +523,71 @@ export async function adminSaveWholesaleProduct(prod: WholesaleProduct): Promise
 export async function adminDeleteWholesaleProduct(id: string): Promise<void> {
   const { db } = getFirebase();
   await deleteDoc(doc(db, 'store', id));
+}
+
+export async function adminSaveHeroSlide(
+  slide: HeroSlide & { ord?: number },
+): Promise<string> {
+  const { db } = getFirebase();
+  const payload = {
+    grp: 'hero',
+    title: slide.title,
+    sub: slide.sub,
+    cta: slide.cta || 'Buy Now',
+    link: slide.link || '#c-women',
+    img: slide.img || '',
+    ord: slide.ord ?? Date.now(),
+  };
+  if (slide.id) {
+    await setDoc(doc(db, 'slides', slide.id), payload, { merge: true });
+    return slide.id;
+  }
+  const ref = await addDoc(collection(db, 'slides'), payload);
+  return ref.id;
+}
+
+export async function adminDeleteHeroSlide(id: string): Promise<void> {
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'slides', id));
+}
+
+export async function adminSaveWholesaleBanner(banner: WholesaleBanner): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', banner.id), {
+    ...banner,
+    ord: banner.ord ?? banner.slot,
+  });
+}
+
+export async function adminDeleteWholesaleBanner(id: string): Promise<void> {
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'store', id));
+}
+
+export async function adminSaveCategoryDoc(
+  docId: string,
+  payload: { group: string; en: string; ord: number },
+): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', docId), payload);
+}
+
+export async function adminDeleteCategoryDoc(docId: string): Promise<void> {
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'store', docId));
+}
+
+export async function adminSaveWholesaleCatOverride(
+  catId: string,
+  payload: { cat: string; name?: string; img?: string; link?: string },
+): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', `wc_${catId}`), payload, { merge: true });
+}
+
+export async function adminSaveSiteConfig(config: SiteConfig): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', 'site'), config, { merge: true });
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {

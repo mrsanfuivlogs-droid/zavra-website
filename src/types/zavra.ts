@@ -167,3 +167,33 @@ export interface OrderRecord {
     cat: string;
   }[];
 }
+
+export interface SiteConfig {
+  storeName: string;
+  tagline: string;
+  supportEmail: string;
+  whatsapp: string;
+  address: string;
+  phones: string[];
+  codOn: boolean;
+  upiOn: boolean;
+  walletOn: boolean;
+  bankOn: boolean;
+  returnsOn: boolean;
+  featShop: boolean;
+  featWish: boolean;
+  featChat: boolean;
+  featGuest: boolean;
+  featOffers: boolean;
+  featNotif: boolean;
+}
+
+export type AdminSectionTab =
+  | 'overview'
+  | 'retail'
+  | 'wholesale'
+  | 'banners'
+  | 'catalogue'
+  | 'orders'
+  | 'settings';
+

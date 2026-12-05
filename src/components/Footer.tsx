@@ -1,12 +1,19 @@
 import React from 'react';
+import type { SiteConfig } from '../types/zavra';
 import { BIZ } from '../data/zavraCatalog';
 import { buildWhatsAppUrl } from '../utils/zavraLogic';
 
 interface FooterProps {
+  siteConfig?: SiteConfig;
   onNavigate: (hash: string) => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
+export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
+  const storeName = siteConfig?.storeName || 'ZAVRA';
+  const email = siteConfig?.supportEmail || BIZ.email;
+  const wa = siteConfig?.whatsapp || BIZ.wa;
+  const phones = siteConfig?.phones?.length ? siteConfig.phones : BIZ.phones;
+
   return (
     <footer className="bg-[#151311] text-[#E5DEC9] border-t border-[#2A2520]">
       <div className="max-w-[1380px] mx-auto px-4 sm:px-8 py-14">
@@ -14,7 +21,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           {/* Maison */}
           <div className="space-y-4">
             <span className="block font-serif text-3xl font-semibold tracking-[0.28em] text-[#FAF8F4]">
-              ZAVRA
+              {storeName}
             </span>
             <p className="text-xs sm:text-sm text-[#E5DEC9]/75 leading-relaxed">
               International luxury fashion house curating Indian handloom silk sarees, artisanal kurtis, bridal couture, menswear, and global wholesale supply.
@@ -91,10 +98,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               Concierge &amp; Logistics
             </h3>
             <div className="space-y-1.5 text-xs text-[#E5DEC9]/80">
-              <p>Email: {BIZ.email}</p>
-              <p>Tel: {BIZ.phones.join(' · ')}</p>
+              <p>Email: {email}</p>
+              <p>Tel: {phones.join(' · ')}</p>
               <a
-                href={buildWhatsAppUrl(BIZ.wa, 'Hi ZAVRA Concierge, I need assistance.')}
+                href={buildWhatsAppUrl(wa, 'Hi ZAVRA Concierge, I need assistance.')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-block mt-2 px-4 py-2 border border-[#B08B45] text-[#D4B679] hover:bg-[#B08B45] hover:text-[#151311] text-xs font-semibold uppercase tracking-wider transition-colors"
@@ -109,7 +116,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         </div>
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#E5DEC9]/65">
-          <p>© {new Date().getFullYear()} ZAVRA ({BIZ.domainDisplay}). All rights reserved.</p>
+          <p>© {new Date().getFullYear()} {storeName} ({BIZ.domainDisplay}). All rights reserved.</p>
           <div className="flex flex-wrap items-center gap-5">
             <button
               type="button"
@@ -132,9 +139,17 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             >
               Contact Us
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="text-[#D4B679] hover:text-[#FAF8F4]"
+            >
+              Admin Portal
+            </button>
           </div>
         </div>
       </div>
     </footer>
   );
 };
+
