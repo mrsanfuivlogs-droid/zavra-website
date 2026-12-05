@@ -9,7 +9,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { CategoryGroup, CurrencyCode } from '../types/zavra';
+import type { CategoryGroup, CurrencyCode, SiteConfig } from '../types/zavra';
 import { BIZ } from '../data/zavraCatalog';
 
 interface HeaderProps {
@@ -23,6 +23,7 @@ interface HeaderProps {
   wishlistCount: number;
   userLabel: string | null;
   categories: CategoryGroup[];
+  siteConfig?: SiteConfig;
   onNavigate: (hash: string) => void;
   onOpenAccount: () => void;
 }
@@ -52,6 +53,7 @@ export const Header: React.FC<HeaderProps> = ({
   wishlistCount,
   userLabel,
   categories,
+  siteConfig,
   onNavigate,
   onOpenAccount,
 }) => {
@@ -77,6 +79,21 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="sticky top-0 z-40 bg-[#FFFFFF] border-b border-[#E8E1D9]">
+        {siteConfig?.featOffers && siteConfig?.announcementText && (
+          <div className="bg-[#151311] text-[#FAF8F4] text-[11px] font-medium tracking-wide text-center py-1.5 px-4">
+            {siteConfig.announcementLink ? (
+              <button
+                type="button"
+                onClick={() => handleLink(siteConfig.announcementLink!.replace(/^#/, ''))}
+                className="hover:underline"
+              >
+                {siteConfig.announcementText}
+              </button>
+            ) : (
+              <span>{siteConfig.announcementText}</span>
+            )}
+          </div>
+        )}
         {/* Row 1: Editorial Luxury Top Utility Bar */}
         <div className="max-w-[1380px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
           {/* Left: Hamburger + Terracotta ZAVRA Wordmark + Currency Selector */}
@@ -98,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               className="font-serif text-[26px] sm:text-[32px] font-bold tracking-[0.22em] text-[#151311] whitespace-nowrap shrink-0 leading-none hover:opacity-80 transition-opacity"
             >
-              ZAVRA
+              {siteConfig?.storeName || 'ZAVRA'}
             </a>
 
             <div className="relative inline-flex items-center border-l border-[#E8E1D9] pl-3 sm:pl-4 shrink-0">
@@ -133,19 +150,21 @@ export const Header: React.FC<HeaderProps> = ({
               {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleLink('wishlist')}
-              aria-label={`Wishlist (${wishlistCount} items)`}
-              className="relative p-2 text-[#151311] hover:text-[#B83B22] transition-colors"
-            >
-              <Heart className="w-5 h-5" />
-              {wishlistCount > 0 && (
-                <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#B83B22] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
-                  {wishlistCount}
-                </span>
-              )}
-            </button>
+            {siteConfig?.featWish !== false && (
+              <button
+                type="button"
+                onClick={() => handleLink('wishlist')}
+                aria-label={`Wishlist (${wishlistCount} items)`}
+                className="relative p-2 text-[#151311] hover:text-[#B83B22] transition-colors"
+              >
+                <Heart className="w-5 h-5" />
+                {wishlistCount > 0 && (
+                  <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#B83B22] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                    {wishlistCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               type="button"

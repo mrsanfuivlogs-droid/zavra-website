@@ -1,26 +1,42 @@
 import React, { useState } from 'react';
-import { CreditCard, Globe2, Plus, Trash2, Truck, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  CreditCard,
+  Edit3,
+  Globe2,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
 import type {
   DeliveryPartner,
   DeliveryRegion,
   GatewayRegion,
   PaymentGatewayConfig,
+  SiteConfig,
 } from '../../types/zavra';
 import { formatPrice } from '../../utils/zavraLogic';
+import { AdminKpiStrip } from './AdminKpiStrip';
 
 interface DeliveryPaymentViewProps {
   deliveryPartners: DeliveryPartner[];
   paymentGateways: PaymentGatewayConfig[];
+  siteConfig?: SiteConfig;
   onUpdateDeliveryPartners: React.Dispatch<React.SetStateAction<DeliveryPartner[]>>;
   onUpdatePaymentGateways: React.Dispatch<React.SetStateAction<PaymentGatewayConfig[]>>;
+  onUpdateSiteConfig?: React.Dispatch<React.SetStateAction<SiteConfig>>;
   onToast: (msg: string) => void;
 }
 
 export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
   deliveryPartners,
   paymentGateways,
+  siteConfig,
   onUpdateDeliveryPartners,
   onUpdatePaymentGateways,
+  onUpdateSiteConfig,
   onToast,
 }) => {
   const [regionFilter, setRegionFilter] = useState<'All' | 'India' | 'International'>('All');
@@ -63,6 +79,10 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
   const filteredGateways = paymentGateways.filter(
     (g) => regionFilter === 'All' || g.region === regionFilter || g.region === 'Both',
   );
+
+  const activeGatewaysCount = paymentGateways.filter((g) => g.active).length;
+  const activeCouriersCount = deliveryPartners.filter((p) => p.active).length;
+  const codCouriersCount = deliveryPartners.filter((p) => p.codSupported).length;
 
   const openPartnerModal = (partner?: DeliveryPartner) => {
     if (partner) {
@@ -139,242 +159,350 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
     onToast(`Saved payment gateway "${saved.name}"`);
   };
 
+  const toggleSiteFlag = (
+    key: 'codOn' | 'upiOn' | 'walletOn' | 'bankOn',
+    label: string,
+  ) => {
+    if (!siteConfig || !onUpdateSiteConfig) return;
+    const next = !siteConfig[key];
+    onUpdateSiteConfig((prev) => ({ ...prev, [key]: next }));
+    onToast(`${label} ${next ? 'enabled' : 'disabled'} on checkout`);
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#151311]">
-            Delivery Partners &amp; Payment Gateways
+          <h1 className="text-2xl font-bold text-[#1F1638]">
+            Payment &amp; Delivery Partners Settings
           </h1>
-          <p className="text-xs text-[#6E655B]">
-            Configure India domestic &amp; international couriers plus Razorpay, Stripe, PayPal, UPI, and COD gateways.
+          <p className="text-xs text-[#6B5F86]">
+            Manage Razorpay, Stripe, PayPal, UPI, COD &amp; India / International logistics couriers
           </p>
         </div>
 
-        <div className="inline-flex border border-[#E5DEC9] bg-[#FFFFFF]" role="group" aria-label="Filter logistics region">
-          {(['All', 'India', 'International'] as const).map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setRegionFilter(r)}
-              className={`px-3.5 py-2 text-xs font-medium whitespace-nowrap ${
-                regionFilter === r ? 'bg-[#151311] text-[#FAF8F4]' : 'text-[#6E655B] hover:text-[#151311]'
-              }`}
-            >
-              {r === 'All' ? 'All Regions' : r === 'India' ? 'India Domestic' : 'Out of India'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* SECTION 1: DELIVERY PARTNERS */}
-      <section className="bg-[#FFFFFF] border border-[#E5DEC9]">
-        <div className="p-5 border-b border-[#E5DEC9] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Truck className="w-4 h-4 text-[#B08B45]" />
-            <div>
-              <h2 className="font-serif text-xl font-medium text-[#151311]">
-                01. Delivery Partners ({filteredPartners.length})
-              </h2>
-              <p className="text-xs text-[#6E655B]">
-                Control shipping rates, free-delivery thresholds, COD support, and tracking links for India &amp; Overseas.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => openPartnerModal()}
-            className="h-9 px-3.5 bg-[#151311] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Delivery Partner</span>
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[#E5DEC9] bg-[#FAF8F4] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3 font-semibold">Partner</th>
-                <th className="py-2.5 px-3 font-semibold">Region &amp; Zones</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Base Rate</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Free Above</th>
-                <th className="py-2.5 px-3 font-semibold">ETA</th>
-                <th className="py-2.5 px-3 font-semibold">Status</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E5DEC9]">
-              {filteredPartners.map((p) => (
-                <tr key={p.id} className="hover:bg-[#FAF8F4]">
-                  <td className="py-2.5 px-3">
-                    <p className="font-semibold text-[#151311]">{p.name}</p>
-                    <p className="text-[11px] font-mono text-[#6E655B]">
-                      {p.code} · {p.codSupported ? 'COD Enabled' : 'Prepaid Only'}
-                    </p>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <span className="inline-flex items-center gap-1 font-medium text-[#151311]">
-                      <Globe2 className="w-3 h-3 text-[#B08B45]" />
-                      {p.region === 'India' ? 'India' : 'Out of India'}
-                    </span>
-                    <span className="block text-[11px] text-[#6E655B]">{p.zones}</span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold">
-                    {formatPrice(p.baseRateInr, 'INR')}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#6E655B]">
-                    {formatPrice(p.freeThresholdInr, 'INR')}
-                  </td>
-                  <td className="py-2.5 px-3 whitespace-nowrap text-[#6E655B]">{p.etaDays}</td>
-                  <td className="py-2.5 px-3 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUpdateDeliveryPartners((prev) =>
-                          prev.map((item) =>
-                            item.id === p.id ? { ...item, active: !item.active } : item,
-                          ),
-                        );
-                        onToast(`${p.name} ${p.active ? 'paused' : 'activated'}`);
-                      }}
-                      className={`px-2.5 py-0.5 border text-[11px] font-medium ${
-                        p.active
-                          ? 'border-[#16A34A]/40 text-[#16A34A] bg-emerald-50/40'
-                          : 'border-[#E5DEC9] text-[#6E655B]'
-                      }`}
-                    >
-                      {p.active ? 'Active' : 'Paused'}
-                    </button>
-                  </td>
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openPartnerModal(p)}
-                        className="px-2.5 py-1 border border-[#E5DEC9] hover:border-[#151311]"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${p.name}`}
-                        onClick={() => {
-                          onUpdateDeliveryPartners((prev) => prev.filter((x) => x.id !== p.id));
-                          onToast(`Removed ${p.name}`);
-                        }}
-                        className="p-1.5 border border-[#E5DEC9] text-[#6E655B] hover:text-[#DC2626]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* SECTION 2: PAYMENT GATEWAYS */}
-      <section className="bg-[#FFFFFF] border border-[#E5DEC9]">
-        <div className="p-5 border-b border-[#E5DEC9] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <CreditCard className="w-4 h-4 text-[#B08B45]" />
-            <div>
-              <h2 className="font-serif text-xl font-medium text-[#151311]">
-                02. Payment Gateways — Razorpay, Stripe, PayPal &amp; COD ({filteredGateways.length})
-              </h2>
-              <p className="text-xs text-[#6E655B]">
-                Manage Indian &amp; international merchant keys, Live/Test modes, supported currencies, and settlement cycles.
-              </p>
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-white border border-[#EAE5FA] p-1 rounded-xl" role="group" aria-label="Filter logistics region">
+            {(['All', 'India', 'International'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRegionFilter(r)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                  regionFilter === r ? 'bg-[#7C3AED] text-white' : 'text-[#5B21B6] hover:bg-[#F5F0FF]'
+                }`}
+              >
+                {r === 'All' ? 'All Regions' : r === 'India' ? 'India Domestic' : 'Out of India'}
+              </button>
+            ))}
           </div>
           <button
             type="button"
             onClick={() => openGatewayModal()}
-            className="h-9 px-3.5 border border-[#151311] text-[#151311] hover:bg-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap"
+            className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Payment Gateway</span>
+            <Plus className="w-4 h-4" />
+            <span>Add Payment Method</span>
           </button>
         </div>
+      </div>
 
-        <div className="divide-y divide-[#E5DEC9]">
-          {filteredGateways.map((gw) => (
-            <div
-              key={gw.id}
-              className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#FAF8F4]"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-sm text-[#151311]">{gw.name}</span>
-                  <span className="text-xs text-[#6E655B]">·</span>
-                  <span className="text-xs font-mono text-[#B08B45]">{gw.provider}</span>
-                  <span className="text-xs text-[#6E655B]">·</span>
-                  <span className="text-xs text-[#6E655B]">
-                    {gw.region === 'India' ? 'India' : gw.region === 'International' ? 'Out of India' : 'India & Global'}
-                  </span>
-                </div>
-                <p className="text-xs font-mono text-[#6E655B] truncate">
-                  Key: {gw.publicKey || 'Not configured'} · Merchant: {gw.merchantId || '—'} · Fee: {gw.feePercent}% · {gw.settlementCycle}
-                </p>
-                <p className="text-[11px] text-[#6E655B]">Currencies: {gw.currencies}</p>
+      <AdminKpiStrip
+        items={[
+          { label: 'Payment Gateways', value: String(paymentGateways.length), subtext: 'Configured providers', tone: 'violet', icon: CreditCard },
+          { label: 'Active Gateways', value: String(activeGatewaysCount), subtext: 'Checkout enabled', tone: 'emerald', icon: CheckCircle2 },
+          { label: 'Delivery Partners', value: String(deliveryPartners.length), subtext: `${activeCouriersCount} active couriers`, tone: 'amber', icon: Truck },
+          { label: 'COD Couriers', value: String(codCouriersCount), subtext: 'Cash on delivery ready', tone: 'blue', icon: ShieldCheck },
+        ]}
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-8 space-y-5">
+          {/* Payment Partners Table */}
+          <section className="bg-white border border-[#EAE5FA] rounded-2xl shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-[#F0EBFC] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#7C3AED]" />
+                <h2 className="text-sm font-bold text-[#1F1638]">
+                  Payment Gateways ({filteredGateways.length})
+                </h2>
               </div>
+              <button
+                type="button"
+                onClick={() => openGatewayModal()}
+                className="px-3 py-1.5 rounded-xl bg-[#F5F0FF] hover:bg-[#EDE9FE] text-[#5B21B6] text-xs font-semibold"
+              >
+                + Add Gateway
+              </button>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdatePaymentGateways((prev) =>
-                      prev.map((item) =>
-                        item.id === gw.id
-                          ? { ...item, mode: item.mode === 'Live' ? 'Test' : 'Live' }
-                          : item,
-                      ),
-                    );
-                    onToast(`${gw.name} switched to ${gw.mode === 'Live' ? 'Test' : 'Live'} mode`);
-                  }}
-                  className={`px-2.5 py-1 border text-[11px] font-mono font-medium ${
-                    gw.mode === 'Live'
-                      ? 'border-[#151311] bg-[#151311] text-[#FAF8F4]'
-                      : 'border-[#D97706] text-[#D97706]'
-                  }`}
-                >
-                  {gw.mode} Mode
-                </button>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#FAF8FF] border-b border-[#F0EBFC] text-[#6B5F86] text-[11px] font-semibold">
+                    <th className="py-3 px-4">Gateway</th>
+                    <th className="py-3 px-3">Mode</th>
+                    <th className="py-3 px-3">Fee / Currencies</th>
+                    <th className="py-3 px-3">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3EFFC]">
+                  {filteredGateways.map((gw) => (
+                    <tr key={gw.id} className="hover:bg-[#FAF8FF]">
+                      <td className="py-3 px-4">
+                        <p className="font-bold text-[#1F1638]">{gw.name}</p>
+                        <p className="text-[11px] text-[#6B5F86] font-mono">
+                          {gw.provider} · Key: {gw.publicKey || 'Configure public key'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdatePaymentGateways((prev) =>
+                              prev.map((item) =>
+                                item.id === gw.id
+                                  ? { ...item, mode: item.mode === 'Live' ? 'Test' : 'Live' }
+                                  : item,
+                              ),
+                            );
+                            onToast(`${gw.name} switched to ${gw.mode === 'Live' ? 'Test' : 'Live'} mode`);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                            gw.mode === 'Live'
+                              ? 'bg-[#7C3AED] text-white'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {gw.mode}
+                        </button>
+                      </td>
+                      <td className="py-3 px-3 text-[#4E426B]">
+                        <p className="font-semibold tabular-nums">{gw.feePercent}% fee</p>
+                        <p className="text-[11px] text-[#6B5F86]">{gw.currencies}</p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={gw.active}
+                          aria-label={`Toggle ${gw.name}`}
+                          onClick={() => {
+                            onUpdatePaymentGateways((prev) =>
+                              prev.map((item) =>
+                                item.id === gw.id ? { ...item, active: !item.active } : item,
+                              ),
+                            );
+                            onToast(`${gw.name} ${gw.active ? 'disabled' : 'enabled'}`);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                            gw.active
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              gw.active ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          {gw.active ? 'Active' : 'Inactive'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          aria-label={`Edit ${gw.name}`}
+                          onClick={() => openGatewayModal(gw)}
+                          className="p-1.5 rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdatePaymentGateways((prev) =>
-                      prev.map((item) =>
-                        item.id === gw.id ? { ...item, active: !item.active } : item,
-                      ),
-                    );
-                    onToast(`${gw.name} ${gw.active ? 'disabled' : 'enabled'}`);
-                  }}
-                  className={`px-2.5 py-1 border text-[11px] font-medium ${
-                    gw.active
-                      ? 'border-[#16A34A]/40 text-[#16A34A] bg-emerald-50/40'
-                      : 'border-[#E5DEC9] text-[#6E655B]'
-                  }`}
-                >
-                  {gw.active ? 'Enabled' : 'Disabled'}
-                </button>
+          {/* Delivery Partners Table */}
+          <section className="bg-white border border-[#EAE5FA] rounded-2xl shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-[#F0EBFC] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#7C3AED]" />
+                <h2 className="text-sm font-bold text-[#1F1638]">
+                  Delivery Partners ({filteredPartners.length})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => openPartnerModal()}
+                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Delivery Partner</span>
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => openGatewayModal(gw)}
-                  className="px-3 py-1 border border-[#E5DEC9] hover:border-[#151311] text-xs font-medium"
-                >
-                  Configure
-                </button>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#FAF8FF] border-b border-[#F0EBFC] text-[#6B5F86] text-[11px] font-semibold">
+                    <th className="py-3 px-4">Courier</th>
+                    <th className="py-3 px-3">Coverage</th>
+                    <th className="py-3 px-3 text-right">Base Rate</th>
+                    <th className="py-3 px-3">ETA</th>
+                    <th className="py-3 px-3">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3EFFC]">
+                  {filteredPartners.map((p) => (
+                    <tr key={p.id} className="hover:bg-[#FAF8FF]">
+                      <td className="py-3 px-4">
+                        <p className="font-bold text-[#1F1638]">{p.name}</p>
+                        <p className="text-[11px] font-mono text-[#6B5F86]">
+                          {p.code} · {p.codSupported ? 'COD Ready' : 'Prepaid'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#5B21B6]">
+                          <Globe2 className="w-3 h-3" />
+                          {p.region === 'India' ? 'India' : 'Out of India'}
+                        </span>
+                        <span className="block text-[11px] text-[#6B5F86]">{p.zones}</span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold">
+                        {formatPrice(p.baseRateInr, 'INR')}
+                      </td>
+                      <td className="py-3 px-3 text-[#4E426B]">{p.etaDays}</td>
+                      <td className="py-3 px-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateDeliveryPartners((prev) =>
+                              prev.map((item) =>
+                                item.id === p.id ? { ...item, active: !item.active } : item,
+                              ),
+                            );
+                            onToast(`${p.name} ${p.active ? 'paused' : 'activated'}`);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                            p.active
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              p.active ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          {p.active ? 'Active' : 'Paused'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`Edit ${p.name}`}
+                            onClick={() => openPartnerModal(p)}
+                            className="p-1.5 rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${p.name}`}
+                            onClick={() => {
+                              onUpdateDeliveryPartners((prev) => prev.filter((x) => x.id !== p.id));
+                              onToast(`Removed ${p.name}`);
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-500 text-white hover:bg-rose-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        {/* Right Rail: Checkout Quick Settings & Free Delivery Threshold */}
+        <aside className="xl:col-span-4 space-y-4">
+          {siteConfig && onUpdateSiteConfig && (
+            <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs space-y-3">
+              <h3 className="text-sm font-bold text-[#1F1638]">Quick Checkout Settings</h3>
+              <p className="text-[11px] text-[#6B5F86]">
+                Directly toggles available payment options on ZAVRA customer checkout
+              </p>
+              <div className="space-y-2.5 pt-1">
+                {(
+                  [
+                    ['codOn', 'Cash on Delivery (COD)'],
+                    ['upiOn', 'UPI Instant Payments'],
+                    ['walletOn', 'Digital Wallets'],
+                    ['bankOn', 'NetBanking / Bank Transfer'],
+                  ] as const
+                ).map(([key, label]) => {
+                  const enabled = Boolean(siteConfig[key]);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="switch"
+                      aria-checked={enabled}
+                      onClick={() => toggleSiteFlag(key, label)}
+                      className="w-full p-3 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] flex items-center justify-between text-xs font-semibold text-[#1F1638]"
+                    >
+                      <span>{label}</span>
+                      <span
+                        className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center ${
+                          enabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'
+                        }`}
+                      >
+                        <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          ))}
-        </div>
-      </section>
+          )}
+
+          <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-[#1F1638]">Delivery Coverage &amp; Free Threshold</h3>
+            <p className="text-xs text-[#6B5F86]">
+              Complimentary Pan-India delivery threshold synced with cart &amp; checkout totals.
+            </p>
+            {siteConfig && onUpdateSiteConfig && (
+              <div className="space-y-2">
+                <label className="block text-[11px] font-semibold text-[#4E426B]">
+                  Free Delivery Above (₹ INR)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={siteConfig.freeDeliveryThresholdInr ?? 2999}
+                  onChange={(e) =>
+                    onUpdateSiteConfig((prev) => ({
+                      ...prev,
+                      freeDeliveryThresholdInr: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono text-sm font-bold text-[#5B21B6]"
+                />
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
 
       {/* MODAL: DELIVERY PARTNER */}
       {partnerModalOpen && (
@@ -382,15 +510,15 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Configure Delivery Partner"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setPartnerModalOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-lg w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
-              <h3 className="font-serif text-xl font-medium">
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h3 className="text-lg font-bold text-[#1F1638]">
                 {editingPartnerId ? 'Edit Delivery Partner' : 'Add Delivery Partner'}
               </h3>
               <button type="button" aria-label="Close partner modal" onClick={() => setPartnerModalOpen(false)}>
@@ -400,98 +528,89 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
             <form onSubmit={handleSavePartner} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Partner Name *</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Partner Name *</label>
                   <input
                     type="text"
                     required
                     value={partnerForm.name}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="e.g. DHL Express / Delhivery"
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Region</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Region</label>
                   <select
                     value={partnerForm.region}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, region: e.target.value as DeliveryRegion }))}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF]"
+                    className="w-full h-9 px-2.5 rounded-xl border border-[#E5DCFA] bg-white"
                   >
                     <option value="India">India (Domestic)</option>
                     <option value="International">Out of India (International)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Partner Code</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Partner Code</label>
                   <input
                     type="text"
                     value={partnerForm.code}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, code: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Base Rate (₹)</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Base Rate (₹)</label>
                   <input
                     type="number"
                     min={0}
                     value={partnerForm.baseRateInr}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, baseRateInr: Number(e.target.value) || 0 }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Free Shipping Above (₹)</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Free Shipping Above (₹)</label>
                   <input
                     type="number"
                     min={0}
                     value={partnerForm.freeThresholdInr}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, freeThresholdInr: Number(e.target.value) || 0 }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Estimated Transit ETA</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Estimated Transit ETA</label>
                   <input
                     type="text"
                     value={partnerForm.etaDays}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, etaDays: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Serviceable Zones</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Serviceable Zones</label>
                   <input
                     type="text"
                     value={partnerForm.zones}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, zones: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA]"
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Tracking URL Template</label>
-                  <input
-                    type="text"
-                    value={partnerForm.trackingUrlTemplate}
-                    onChange={(e) => setPartnerForm((f) => ({ ...f, trackingUrlTemplate: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
-                  />
-                </div>
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="sm:col-span-2 flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={partnerForm.codSupported}
                     onChange={(e) => setPartnerForm((f) => ({ ...f, codSupported: e.target.checked }))}
-                    className="w-4 h-4 accent-[#151311]"
+                    className="w-4 h-4 accent-[#7C3AED]"
                   />
                   <span>Supports Cash on Delivery</span>
                 </label>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setPartnerModalOpen(false)} className="h-9 px-4 border border-[#E5DEC9]">
+                <button type="button" onClick={() => setPartnerModalOpen(false)} className="h-9 px-4 rounded-xl border border-[#E5DCFA]">
                   Cancel
                 </button>
-                <button type="submit" className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase">
+                <button type="submit" className="h-9 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold">
                   Save Partner
                 </button>
               </div>
@@ -506,15 +625,15 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Configure Payment Gateway"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setGatewayModalOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-lg w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
-              <h3 className="font-serif text-xl font-medium">
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h3 className="text-lg font-bold text-[#1F1638]">
                 {editingGatewayId ? 'Configure Payment Gateway' : 'Add Payment Gateway'}
               </h3>
               <button type="button" aria-label="Close gateway modal" onClick={() => setGatewayModalOpen(false)}>
@@ -524,18 +643,18 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
             <form onSubmit={handleSaveGateway} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Gateway Label *</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Gateway Label *</label>
                   <input
                     type="text"
                     required
                     value={gatewayForm.name}
                     onChange={(e) => setGatewayForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="e.g. Razorpay India UPI & Cards"
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Provider</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Provider</label>
                   <select
                     value={gatewayForm.provider}
                     onChange={(e) =>
@@ -544,7 +663,7 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                         provider: e.target.value as PaymentGatewayConfig['provider'],
                       }))
                     }
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF]"
+                    className="w-full h-9 px-2.5 rounded-xl border border-[#E5DCFA] bg-white"
                   >
                     <option value="Razorpay">Razorpay</option>
                     <option value="Stripe">Stripe</option>
@@ -556,11 +675,11 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Coverage Region</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Coverage Region</label>
                   <select
                     value={gatewayForm.region}
                     onChange={(e) => setGatewayForm((f) => ({ ...f, region: e.target.value as GatewayRegion }))}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF]"
+                    className="w-full h-9 px-2.5 rounded-xl border border-[#E5DCFA] bg-white"
                   >
                     <option value="India">India Only</option>
                     <option value="International">Out of India</option>
@@ -568,49 +687,50 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Public Key / Key ID</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Public Key / Key ID</label>
                   <input
                     type="text"
                     value={gatewayForm.publicKey}
                     onChange={(e) => setGatewayForm((f) => ({ ...f, publicKey: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    placeholder="Public publishable key ID only"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Merchant Account ID</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Merchant Account ID</label>
                   <input
                     type="text"
                     value={gatewayForm.merchantId}
                     onChange={(e) => setGatewayForm((f) => ({ ...f, merchantId: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Supported Currencies</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Supported Currencies</label>
                   <input
                     type="text"
                     value={gatewayForm.currencies}
                     onChange={(e) => setGatewayForm((f) => ({ ...f, currencies: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Gateway Fee %</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Gateway Fee %</label>
                   <input
                     type="number"
                     step="0.1"
                     min={0}
                     value={gatewayForm.feePercent}
                     onChange={(e) => setGatewayForm((f) => ({ ...f, feePercent: Number(e.target.value) || 0 }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] font-mono"
                   />
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setGatewayModalOpen(false)} className="h-9 px-4 border border-[#E5DEC9]">
+                <button type="button" onClick={() => setGatewayModalOpen(false)} className="h-9 px-4 rounded-xl border border-[#E5DCFA]">
                   Cancel
                 </button>
-                <button type="submit" className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase">
+                <button type="submit" className="h-9 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold">
                   Save Gateway
                 </button>
               </div>

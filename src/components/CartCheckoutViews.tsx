@@ -16,6 +16,7 @@ import type {
   CurrencyCode,
   OrderRecord,
   Product,
+  SiteConfig,
 } from '../types/zavra';
 import { BIZ, IM_MAP, POLICY_PAGES } from '../data/zavraCatalog';
 import {
@@ -270,6 +271,7 @@ interface CheckoutViewProps {
   products: Product[];
   currency: CurrencyCode;
   user: User | null;
+  siteConfig?: SiteConfig;
   onOrderComplete: () => void;
   onNavigate: (hash: string) => void;
   onToast: (msg: string) => void;
@@ -280,17 +282,38 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   products,
   currency,
   user,
+  siteConfig,
   onOrderComplete,
   onNavigate,
   onToast,
 }) => {
-  const totals = calculateCartTotals(entries, products);
+  const baseTotals = calculateCartTotals(entries, products);
+  const freeThreshold =
+    siteConfig?.freeDeliveryThresholdInr && siteConfig.freeDeliveryThresholdInr > 0
+      ? siteConfig.freeDeliveryThresholdInr
+      : FREE_COD_THRESHOLD_INR;
+  const effectiveShipping =
+    baseTotals.subtotalInr === 0 || baseTotals.subtotalInr >= freeThreshold ? 0 : 95;
+  const totals = {
+    ...baseTotals,
+    shippingInr: effectiveShipping,
+    totalInr: baseTotals.subtotalInr + effectiveShipping,
+  };
+
   const resolvedItems = entries
     .map((entry) => ({
       entry,
       product: products.find((p) => p.id === entry.productId),
     }))
     .filter((x): x is { entry: CartEntry; product: Product } => Boolean(x.product));
+
+  const paymentOptions: { id: 'cod' | 'upi' | 'wallet' | 'bank' | 'whatsapp'; label: string }[] = [
+    ...(siteConfig?.codOn !== false ? [{ id: 'cod' as const, label: 'Cash on Delivery (COD)' }] : []),
+    ...(siteConfig?.upiOn !== false ? [{ id: 'upi' as const, label: 'UPI / GPay / PhonePe' }] : []),
+    ...(siteConfig?.walletOn ? [{ id: 'wallet' as const, label: 'Cards & Digital Wallets' }] : []),
+    ...(siteConfig?.bankOn ? [{ id: 'bank' as const, label: 'NetBanking / Bank Transfer' }] : []),
+    { id: 'whatsapp' as const, label: 'International Wire via Concierge' },
+  ];
 
   const [form, setForm] = useState<CheckoutFormInput>({
     name: user?.displayName || '',
@@ -302,7 +325,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     pincode: '',
     isInternational: false,
   });
-  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'whatsapp'>('cod');
+  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'upi' | 'wallet' | 'bank' | 'whatsapp'>(
+    paymentOptions[0]?.id || 'cod',
+  );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<{
@@ -395,7 +420,8 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       city: form.city.trim(),
       state: form.state.trim(),
       pin: form.pincode.trim(),
-      pay: paymentMethod === 'cod' ? 'COD' : 'WhatsApp Concierge',
+      pay:
+        paymentOptions.find((opt) => opt.id === paymentMethod)?.label || 'Cash on Delivery (COD)',
       status: 'Pending',
       total: totals.totalInr,
       ship: totals.shippingInr,
@@ -580,28 +606,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               Payment Method
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('cod')}
-                className={`p-3 border text-left text-xs ${
-                  paymentMethod === 'cod'
-                    ? 'border-[#151311] bg-[#FAF8F4] font-semibold'
-                    : 'border-[#E5DEC9] text-[#6E655B]'
-                }`}
-              >
-                Cash on Delivery (COD)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('whatsapp')}
-                className={`p-3 border text-left text-xs ${
-                  paymentMethod === 'whatsapp'
-                    ? 'border-[#151311] bg-[#FAF8F4] font-semibold'
-                    : 'border-[#E5DEC9] text-[#6E655B]'
-                }`}
-              >
-                UPI / International Wire via Concierge
-              </button>
+              {paymentOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPaymentMethod(opt.id)}
+                  className={`p-3 border text-left text-xs ${
+                    paymentMethod === opt.id
+                      ? 'border-[#151311] bg-[#FAF8F4] font-semibold'
+                      : 'border-[#E5DEC9] text-[#6E655B]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 

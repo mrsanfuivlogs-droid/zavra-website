@@ -199,7 +199,16 @@ export interface SiteConfig {
   announcementLink?: string;
   instagramUrl?: string;
   facebookUrl?: string;
+  youtubeUrl?: string;
+  twitterUrl?: string;
+  linkedinUrl?: string;
   googleMapsUrl?: string;
+  metaTitle?: string;
+  metaDescription?: string;
+  metaKeywords?: string;
+  maintenanceMode?: boolean;
+  freeDeliveryThresholdInr?: number;
+  logoUrl?: string;
 }
 
 export type DeliveryRegion = 'India' | 'International';
@@ -303,15 +312,79 @@ export interface AdPixelConfig {
   googleMerchantSync: boolean;
 }
 
+export interface ReturnRequest {
+  id: string;
+  orderId: string;
+  customerName: string;
+  customerPhone: string;
+  productName: string;
+  variantLabel: string;
+  reason: string;
+  amountInr: number;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
+  requestedAt: string;
+}
+
+export interface SupportTicketMessage {
+  sender: 'Customer' | 'Admin';
+  text: string;
+  time: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  subject: string;
+  priority: 'High' | 'Medium' | 'Low';
+  status: 'New' | 'In Progress' | 'Resolved' | 'Closed';
+  createdAt: string;
+  messages: SupportTicketMessage[];
+}
+
+export interface AdminActivityEntry {
+  id: string;
+  actor: string;
+  action: string;
+  details: string;
+  category: 'Product' | 'Order' | 'Settings' | 'Category' | 'Marketing' | 'Support';
+  ts: number;
+  read?: boolean;
+}
+
+export interface CustomerSummary {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  location: string;
+  totalOrders: number;
+  totalSpentInr: number;
+  lastOrderTs: number;
+  status: 'Active' | 'Blocked';
+}
+
 export type AdminSectionTab =
   | 'overview'
   | 'retail'
+  | 'women-section'
+  | 'men-section'
+  | 'kids-section'
+  | 'kitchen-section'
+  | 'inventory'
   | 'wholesale'
   | 'catalogue'
+  | 'orders'
+  | 'customers'
   | 'sales'
   | 'logistics'
   | 'banners'
   | 'gst'
   | 'ads'
-  | 'orders'
+  | 'returns'
+  | 'support'
+  | 'notifications'
+  | 'profile'
   | 'settings';
+

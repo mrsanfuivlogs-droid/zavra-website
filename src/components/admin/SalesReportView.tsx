@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Download, TrendingUp } from 'lucide-react';
+import {
+  BarChart3,
+  Download,
+  IndianRupee,
+  PackageCheck,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
 import type { CurrencyCode, OrderRecord, Product } from '../../types/zavra';
 import { formatPrice } from '../../utils/zavraLogic';
 import {
@@ -8,6 +15,7 @@ import {
   type SalesChannelFilter,
   type SalesTimeframe,
 } from '../../utils/adminAnalytics';
+import { AdminKpiStrip } from './AdminKpiStrip';
 
 interface SalesReportViewProps {
   orders: OrderRecord[];
@@ -70,7 +78,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
   const svgH = 290;
   const padL = 64;
   const padR = 24;
-  const padT = 22;
+  const padT = 24;
   const padB = 38;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
@@ -97,30 +105,28 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
   const activePoint = report.points[activeIndex];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#151311]">
-            Sales Report &amp; Revenue Trend
-          </h1>
-          <p className="text-xs text-[#6E655B]">
-            Track gross sales, net revenue, India vs International orders, and channel performance over time.
+          <h1 className="text-2xl font-bold text-[#1F1638]">Reports &amp; Sales Analytics</h1>
+          <p className="text-xs text-[#6B5F86]">
+            Revenue trends, department valuation, India vs International orders &amp; CSV exports
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleExportCsv}
-          className="h-9 px-3.5 border border-[#151311] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap"
+          className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export CSV</span>
+          <Download className="w-4 h-4" />
+          <span>Export Report CSV</span>
         </button>
       </div>
 
       {/* Filter Toolbar */}
-      <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex border border-[#E5DEC9] bg-[#FAF8F4]" role="group" aria-label="Sales timeframe">
+      <div className="bg-white border border-[#EAE5FA] rounded-2xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Sales timeframe">
           {(
             [
               ['7d', '7 Days'],
@@ -136,8 +142,8 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
                 setTimeframe(id);
                 setHoverIdx(null);
               }}
-              className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                timeframe === id ? 'bg-[#151311] text-[#FAF8F4]' : 'text-[#6E655B] hover:text-[#151311]'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                timeframe === id ? 'bg-[#7C3AED] text-white' : 'text-[#5B21B6]'
               }`}
             >
               {label}
@@ -145,7 +151,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
           ))}
         </div>
 
-        <div className="inline-flex border border-[#E5DEC9] bg-[#FAF8F4]" role="group" aria-label="Sales channel">
+        <div className="inline-flex bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Sales channel">
           {(
             [
               ['all', 'All Channels'],
@@ -158,8 +164,8 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
               key={id}
               type="button"
               onClick={() => setChannel(id)}
-              className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                channel === id ? 'bg-[#B08B45] text-[#151311] font-semibold' : 'text-[#6E655B] hover:text-[#151311]'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                channel === id ? 'bg-[#6D28D9] text-white' : 'text-[#5B21B6]'
               }`}
             >
               {label}
@@ -168,69 +174,36 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border border-[#E5DEC9] bg-[#FFFFFF] divide-y lg:divide-y-0 lg:divide-x divide-[#E5DEC9]">
-        <div className="p-4 sm:p-5">
-          <p className="text-[11px] uppercase tracking-[0.14em] text-[#6E655B] font-semibold">
-            Gross Sales
-          </p>
-          <p className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#151311]">
-            {formatPrice(report.totalGrossInr, currency)}
-          </p>
-          <p className="mt-1 text-[11px] text-[#16A34A] font-mono tabular-nums">
-            +14.2% vs prior period
-          </p>
-        </div>
-        <div className="p-4 sm:p-5">
-          <p className="text-[11px] uppercase tracking-[0.14em] text-[#6E655B] font-semibold">
-            Net Revenue
-          </p>
-          <p className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#151311]">
-            {formatPrice(report.totalNetInr, currency)}
-          </p>
-          <p className="mt-1 text-[11px] text-[#6E655B]">After gateway &amp; returns</p>
-        </div>
-        <div className="p-4 sm:p-5">
-          <p className="text-[11px] uppercase tracking-[0.14em] text-[#6E655B] font-semibold">
-            Completed Orders
-          </p>
-          <p className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#151311]">
-            {report.totalOrders.toLocaleString('en-IN')}
-          </p>
-          <p className="mt-1 text-[11px] text-[#6E655B]">{orders.length} live synced</p>
-        </div>
-        <div className="p-4 sm:p-5">
-          <p className="text-[11px] uppercase tracking-[0.14em] text-[#6E655B] font-semibold">
-            Avg Order Value
-          </p>
-          <p className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#151311]">
-            {formatPrice(report.avgOrderValueInr, currency)}
-          </p>
-          <p className="mt-1 text-[11px] text-[#B08B45]">Retail + B2B blended</p>
-        </div>
-      </div>
+      <AdminKpiStrip
+        items={[
+          { label: 'Gross Sales', value: formatPrice(report.totalGrossInr, currency), subtext: 'Selected period', tone: 'violet', icon: IndianRupee },
+          { label: 'Net Revenue', value: formatPrice(report.totalNetInr, currency), subtext: 'After gateway & fees', tone: 'emerald', icon: Wallet },
+          { label: 'Completed Orders', value: report.totalOrders.toLocaleString('en-IN'), subtext: `${orders.length} live synced`, tone: 'amber', icon: PackageCheck },
+          { label: 'Avg Order Value', value: formatPrice(report.avgOrderValueInr, currency), subtext: 'Retail + Wholesale', tone: 'blue', icon: BarChart3 },
+        ]}
+      />
 
-      {/* Line Chart Card */}
-      <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DEC9] pb-3">
+      {/* Smooth Purple SVG Chart Card */}
+      <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0EBFC] pb-3">
           <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-[#B08B45]" />
-            <h2 className="font-serif text-xl font-medium text-[#151311]">
-              Revenue Line Graph ({timeframe.toUpperCase()})
+            <TrendingUp className="w-4 h-4 text-[#7C3AED]" />
+            <h2 className="text-sm font-bold text-[#1F1638]">
+              Sales Overview ({timeframe.toUpperCase()})
             </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium text-[#151311]">
-              <span className="w-4 h-0.5 bg-[#151311] inline-block" />
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#5B21B6]">
+              <span className="w-4 h-0.5 bg-[#7C3AED] inline-block" />
               Gross Sales
             </span>
-            <span className="inline-flex items-center gap-1.5 font-medium text-[#B08B45]">
-              <span className="w-4 h-0.5 border-t-2 border-dashed border-[#B08B45] inline-block" />
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#10B981]">
+              <span className="w-4 h-0.5 border-t-2 border-dashed border-[#10B981] inline-block" />
               Net Revenue
             </span>
             {activePoint && (
-              <span className="font-mono tabular-nums text-[#6E655B] border-l border-[#E5DEC9] pl-3">
+              <span className="px-2.5 py-1 rounded-lg bg-[#7C3AED] text-white font-mono tabular-nums font-semibold">
                 {activePoint.label}: {formatPrice(activePoint.grossSalesInr, currency)} · {activePoint.ordersCount} orders
               </span>
             )}
@@ -246,13 +219,12 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
             aria-label="ZAVRA Sales Line Chart"
           >
             <defs>
-              <linearGradient id="zavraGrossFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#B08B45" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#B08B45" stopOpacity="0.01" />
+              <linearGradient id="zavraVioletFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#7C3AED" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#7C3AED" stopOpacity="0.02" />
               </linearGradient>
             </defs>
 
-            {/* Horizontal grid lines */}
             {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
               const y = padT + plotH * (1 - frac);
               const val = Math.round(maxGross * frac);
@@ -263,7 +235,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
                     x2={svgW - padR}
                     y1={y}
                     y2={y}
-                    stroke="#E5DEC9"
+                    stroke="#EFEAFD"
                     strokeWidth="1"
                   />
                   <text
@@ -271,7 +243,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
                     y={y + 4}
                     textAnchor="end"
                     fontSize="10"
-                    fill="#6E655B"
+                    fill="#6B5F86"
                     fontFamily="JetBrains Mono, monospace"
                   >
                     {val >= 100000
@@ -284,12 +256,10 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
               );
             })}
 
-            {/* Area & Lines */}
-            {areaPath && <path d={areaPath} fill="url(#zavraGrossFill)" />}
-            <path d={netPath} fill="none" stroke="#B08B45" strokeWidth="2" strokeDasharray="5 4" />
-            <path d={grossPath} fill="none" stroke="#151311" strokeWidth="2.5" />
+            {areaPath && <path d={areaPath} fill="url(#zavraVioletFill)" />}
+            <path d={netPath} fill="none" stroke="#10B981" strokeWidth="2.2" strokeDasharray="5 4" />
+            <path d={grossPath} fill="none" stroke="#7C3AED" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
 
-            {/* Interactive Nodes */}
             {report.points.map((pt, idx) => {
               const cx = getX(idx);
               const cy = getY(pt.grossSalesInr);
@@ -307,7 +277,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
                       x2={cx}
                       y1={padT}
                       y2={padT + plotH}
-                      stroke="#B08B45"
+                      stroke="#7C3AED"
                       strokeWidth="1"
                       strokeDasharray="3 3"
                     />
@@ -315,19 +285,19 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
                   <circle
                     cx={cx}
                     cy={cy}
-                    r={isSelected ? 5.5 : 3.5}
-                    fill={isSelected ? '#B08B45' : '#FFFFFF'}
-                    stroke="#151311"
-                    strokeWidth="2"
+                    r={isSelected ? 6 : 4}
+                    fill={isSelected ? '#7C3AED' : '#FFFFFF'}
+                    stroke="#6D28D9"
+                    strokeWidth="2.5"
                   />
-                  <circle cx={cx} cy={getY(pt.netRevenueInr)} r={3} fill="#B08B45" />
+                  <circle cx={cx} cy={getY(pt.netRevenueInr)} r={3} fill="#10B981" />
                   <text
                     x={cx}
                     y={svgH - 12}
                     textAnchor="middle"
                     fontSize="10.5"
-                    fill={isSelected ? '#151311' : '#6E655B'}
-                    fontWeight={isSelected ? '600' : '400'}
+                    fill={isSelected ? '#5B21B6' : '#6B5F86'}
+                    fontWeight={isSelected ? '700' : '500'}
                     fontFamily="Plus Jakarta Sans, sans-serif"
                   >
                     {pt.label}
@@ -339,34 +309,34 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
         </div>
       </div>
 
-      {/* Period Data Table & Category Breakdown */}
+      {/* Period Data Table & Category Valuation */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-[#FFFFFF] border border-[#E5DEC9] overflow-x-auto">
-          <div className="px-4 py-3 border-b border-[#E5DEC9] bg-[#FAF8F4]">
-            <h3 className="font-serif text-lg font-medium text-[#151311]">Period Ledger</h3>
+        <div className="lg:col-span-7 bg-white border border-[#EAE5FA] rounded-2xl shadow-xs overflow-x-auto">
+          <div className="px-4 py-3.5 border-b border-[#F0EBFC]">
+            <h3 className="text-sm font-bold text-[#1F1638]">Period Revenue Ledger</h3>
           </div>
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E5DEC9] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                <th className="py-2 px-3 font-semibold">Period</th>
-                <th className="py-2 px-3 font-semibold text-right">Orders</th>
-                <th className="py-2 px-3 font-semibold text-right">India</th>
-                <th className="py-2 px-3 font-semibold text-right">International</th>
-                <th className="py-2 px-3 font-semibold text-right">Gross Sales</th>
+              <tr className="border-b border-[#F0EBFC] bg-[#FAF8FF] text-[#6B5F86] text-[11px] font-semibold">
+                <th className="py-2.5 px-4">Period</th>
+                <th className="py-2.5 px-3 text-right">Orders</th>
+                <th className="py-2.5 px-3 text-right">India</th>
+                <th className="py-2.5 px-3 text-right">International</th>
+                <th className="py-2.5 px-4 text-right">Gross Sales</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5DEC9]">
+            <tbody className="divide-y divide-[#F3EFFC]">
               {report.points.map((pt) => (
-                <tr key={pt.label} className="hover:bg-[#FAF8F4]">
-                  <td className="py-2 px-3 font-medium text-[#151311]">{pt.label}</td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums">{pt.ordersCount}</td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums text-[#6E655B]">
+                <tr key={pt.label} className="hover:bg-[#FAF8FF]">
+                  <td className="py-2.5 px-4 font-semibold text-[#1F1638]">{pt.label}</td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">{pt.ordersCount}</td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#6B5F86]">
                     {formatPrice(pt.indiaSalesInr, currency)}
                   </td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums text-[#6E655B]">
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#6B5F86]">
                     {formatPrice(pt.intlSalesInr, currency)}
                   </td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-[#151311]">
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-[#5B21B6]">
                     {formatPrice(pt.grossSalesInr, currency)}
                   </td>
                 </tr>
@@ -375,24 +345,24 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
           </table>
         </div>
 
-        <div className="lg:col-span-5 bg-[#FFFFFF] border border-[#E5DEC9] overflow-x-auto">
-          <div className="px-4 py-3 border-b border-[#E5DEC9] bg-[#FAF8F4]">
-            <h3 className="font-serif text-lg font-medium text-[#151311]">Catalogue Stock Valuation</h3>
+        <div className="lg:col-span-5 bg-white border border-[#EAE5FA] rounded-2xl shadow-xs overflow-x-auto">
+          <div className="px-4 py-3.5 border-b border-[#F0EBFC]">
+            <h3 className="text-sm font-bold text-[#1F1638]">Department Stock Valuation</h3>
           </div>
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E5DEC9] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                <th className="py-2 px-3 font-semibold">Department</th>
-                <th className="py-2 px-3 font-semibold text-right">SKUs</th>
-                <th className="py-2 px-3 font-semibold text-right">Stock Value</th>
+              <tr className="border-b border-[#F0EBFC] bg-[#FAF8FF] text-[#6B5F86] text-[11px] font-semibold">
+                <th className="py-2.5 px-4">Department</th>
+                <th className="py-2.5 px-3 text-right">SKUs</th>
+                <th className="py-2.5 px-4 text-right">Stock Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5DEC9]">
+            <tbody className="divide-y divide-[#F3EFFC]">
               {categoryBreakdown.map((cat) => (
-                <tr key={cat.name} className="hover:bg-[#FAF8F4]">
-                  <td className="py-2 px-3 font-medium text-[#151311]">{cat.name}</td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums">{cat.skuCount}</td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold">
+                <tr key={cat.name} className="hover:bg-[#FAF8FF]">
+                  <td className="py-2.5 px-4 font-bold text-[#1F1638]">{cat.name}</td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">{cat.skuCount}</td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-[#5B21B6]">
                     {formatPrice(cat.estValue, currency)}
                   </td>
                 </tr>

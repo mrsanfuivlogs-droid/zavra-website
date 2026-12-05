@@ -29,14 +29,24 @@ const ADMIN_CATALOG_CACHE_KEY = 'zv_admin_catalog_overrides_v1';
 const VALID_ADMIN_TABS: AdminSectionTab[] = [
   'overview',
   'retail',
+  'women-section',
+  'men-section',
+  'kids-section',
+  'kitchen-section',
+  'inventory',
   'wholesale',
   'catalogue',
+  'orders',
+  'customers',
   'sales',
   'logistics',
   'banners',
   'gst',
   'ads',
-  'orders',
+  'returns',
+  'support',
+  'notifications',
+  'profile',
   'settings',
 ];
 
@@ -194,7 +204,7 @@ export default function AdminStandaloneApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 bg-[#151311] text-white border border-[#B08B45] px-5 py-3 rounded-md text-xs font-medium tracking-wide shadow-lg"
+          className="fixed bottom-5 right-5 z-50 bg-[#2E0A68] text-white border border-[#A78BFA] px-5 py-3 rounded-xl text-xs font-semibold tracking-wide shadow-xl"
         >
           {toast}
         </div>

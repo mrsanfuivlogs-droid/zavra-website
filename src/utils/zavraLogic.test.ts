@@ -18,7 +18,17 @@ import {
   validateAdminWholesaleForm,
   validateCheckoutForm,
   withBase,
+  computeDepartmentStats,
 } from './zavraLogic';
+import {
+  computeCouponStatusCounts,
+  deriveCustomersFromOrders,
+  filterReturns,
+  filterSupportTickets,
+  INITIAL_COUPONS,
+  INITIAL_RETURN_REQUESTS,
+  INITIAL_SUPPORT_TICKETS,
+} from './adminAnalytics';
 import {
   HERO_SLIDES,
   INITIAL_WHOLESALE_PRODUCTS,
@@ -26,7 +36,7 @@ import {
   WHOLESALE_DEF_IMGS,
   WHOLESALE_HERO_SLIDES,
 } from '../data/zavraCatalog';
-import type { Product } from '../types/zavra';
+import type { OrderRecord, Product } from '../types/zavra';
 
 const SAMPLE_PRODUCTS: Product[] = [
   {
@@ -444,6 +454,73 @@ test('isAdminRouteMatch detects standalone /admin paths and #admin hashes', () =
   assert.equal(isAdminRouteMatch('/', '#wholesale'), false);
 });
 
+test('computeDepartmentStats accurately summarizes active, low-stock, and valuation per department', () => {
+  const womenStats = computeDepartmentStats(SAMPLE_PRODUCTS, 'women');
+  assert.equal(womenStats.totalProducts, 2);
+  assert.equal(womenStats.activeProducts, 2);
+  assert.equal(womenStats.hiddenProducts, 0);
+  assert.equal(womenStats.lowStockProducts, 0);
+  assert.equal(womenStats.outOfStockProducts, 0);
+  assert.equal(womenStats.inventoryValueInr, 1999 * 10 + 1500 * 8);
+  assert.equal(womenStats.subCategoryCounts.length, 2);
 
+  const menStats = computeDepartmentStats(SAMPLE_PRODUCTS, 'men');
+  assert.equal(menStats.totalProducts, 1);
+  assert.equal(menStats.lowStockProducts, 1);
+});
 
+test('deriveCustomersFromOrders aggregates unique customers, spend, and order counts', () => {
+  const orders: OrderRecord[] = [
+    {
+      id: 'ORD-1',
+      uid: 'u1',
+      name: 'Priya Sharma',
+      phone: '9876543210',
+      email: 'priya@example.com',
+      addr: '12 Park St',
+      city: 'Kolkata',
+      state: 'WB',
+      pin: '700016',
+      pay: 'UPI',
+      status: 'Delivered',
+      total: 2499,
+      ship: 0,
+      ts: 1700000000000,
+      items: [{ pid: 'p1', n: 'Silk Saree', sz: 'Free Size', cl: 'Maroon', q: 1, p: 2499, cat: 'women' }],
+    },
+    {
+      id: 'ORD-2',
+      uid: 'u1',
+      name: 'Priya Sharma',
+      phone: '9876543210',
+      email: 'priya@example.com',
+      addr: '12 Park St',
+      city: 'Kolkata',
+      state: 'WB',
+      pin: '700016',
+      pay: 'COD',
+      status: 'Pending',
+      total: 1500,
+      ship: 79,
+      ts: 1700086400000,
+      items: [{ pid: 'p2', n: 'Kurti', sz: 'M', cl: 'Violet', q: 1, p: 1500, cat: 'women' }],
+    },
+  ];
+  const customers = deriveCustomersFromOrders(orders);
+  assert.equal(customers.length, 1);
+  assert.equal(customers[0].totalOrders, 2);
+  assert.equal(customers[0].totalSpentInr, 3999);
+  assert.equal(customers[0].location, 'Kolkata, WB');
+});
 
+test('filterReturns, filterSupportTickets, and computeCouponStatusCounts work accurately', () => {
+  const pendingReturns = filterReturns(INITIAL_RETURN_REQUESTS, 'Pending', '');
+  assert.equal(pendingReturns.length, INITIAL_RETURN_REQUESTS.filter((r) => r.status === 'Pending').length);
+
+  const newTickets = filterSupportTickets(INITIAL_SUPPORT_TICKETS, 'New', 'ALL', '');
+  assert.equal(newTickets.length, INITIAL_SUPPORT_TICKETS.filter((t) => t.status === 'New').length);
+
+  const couponCounts = computeCouponStatusCounts(INITIAL_COUPONS);
+  assert.equal(couponCounts.total, INITIAL_COUPONS.length);
+  assert.equal(couponCounts.active + couponCounts.expired + couponCounts.paused, couponCounts.total);
+});

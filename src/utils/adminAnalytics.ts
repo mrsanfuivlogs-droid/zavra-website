@@ -1,13 +1,17 @@
 import type {
   AdCampaign,
   AdPixelConfig,
+  AdminActivityEntry,
   CouponCode,
+  CustomerSummary,
   DeliveryPartner,
   GstSettlementRecord,
   MarketingLink,
   OrderRecord,
   PaymentGatewayConfig,
   Product,
+  ReturnRequest,
+  SupportTicket,
 } from '../types/zavra';
 
 export const INITIAL_DELIVERY_PARTNERS: DeliveryPartner[] = [
@@ -694,6 +698,199 @@ export function computeCouponDiscount(
   return { eligible: true, discountInr: capped };
 }
 
+export const INITIAL_RETURN_REQUESTS: ReturnRequest[] = [
+  {
+    id: 'RET-10048',
+    orderId: 'ZV10048',
+    customerName: 'Priya Das',
+    customerPhone: '+91 98765 43210',
+    productName: 'Banarasi Silk Saree',
+    variantLabel: 'Free Size · Crimson',
+    reason: 'Size / Drape Exchange',
+    amountInr: 1999,
+    status: 'Pending',
+    requestedAt: '2026-12-03 14:14',
+  },
+  {
+    id: 'RET-10047',
+    orderId: 'ZV10047',
+    customerName: 'Rohan Sen',
+    customerPhone: '+91 87654 32109',
+    productName: 'Tailored Linen Shirt',
+    variantLabel: 'Size M · Ivory',
+    reason: 'Size Exchange to L',
+    amountInr: 1499,
+    status: 'Approved',
+    requestedAt: '2026-12-02 11:30',
+  },
+];
+
+export const INITIAL_SUPPORT_TICKETS: SupportTicket[] = [
+  {
+    id: 'TKT-10048',
+    customerName: 'Priya Das',
+    customerPhone: '+91 98765 43210',
+    customerEmail: 'priya.das@example.com',
+    subject: 'Delivery ETA for Bridal Saree Order',
+    priority: 'High',
+    status: 'New',
+    createdAt: '2026-12-04 12:14',
+    messages: [
+      {
+        sender: 'Customer',
+        text: 'Hi team, when will my bridal saree dispatch reach Kolkata?',
+        time: '12:14 PM',
+      },
+      {
+        sender: 'Admin',
+        text: 'Our dispatch concierge has prioritized your Blue Dart air shipment.',
+        time: '12:20 PM',
+      },
+    ],
+  },
+  {
+    id: 'TKT-10047',
+    customerName: 'Sneha Roy',
+    customerPhone: '+91 76543 21098',
+    customerEmail: 'sneha.roy@example.com',
+    subject: 'Wholesale MOQ customization query',
+    priority: 'Medium',
+    status: 'In Progress',
+    createdAt: '2026-12-03 17:05',
+    messages: [
+      {
+        sender: 'Customer',
+        text: 'Can we assort 10 silk kurtis across M, L and XL sizes?',
+        time: '05:05 PM',
+      },
+    ],
+  },
+];
+
+export const INITIAL_ACTIVITY_LOG: AdminActivityEntry[] = [
+  {
+    id: 'act-1',
+    actor: 'Super Admin',
+    action: 'Storefront Connected',
+    details: 'Synced live retail, wholesale and category catalogue with www.zavra.in',
+    category: 'Settings',
+    ts: Date.now() - 1000 * 60 * 12,
+    read: false,
+  },
+  {
+    id: 'act-2',
+    actor: 'Super Admin',
+    action: 'Payment Gateways Verified',
+    details: 'Razorpay India, Stripe Global, UPI & COD switches active',
+    category: 'Settings',
+    ts: Date.now() - 1000 * 60 * 48,
+    read: true,
+  },
+];
+
+export function deriveCustomersFromOrders(
+  orders: OrderRecord[],
+  blockedPhones: Record<string, boolean> = {},
+): CustomerSummary[] {
+  const byKey = new Map<string, CustomerSummary>();
+  for (const ord of orders) {
+    const cleanPhone = String(ord.phone || '').trim();
+    const cleanEmail = String(ord.email || '').trim().toLowerCase();
+    const key = cleanPhone || cleanEmail || String(ord.id);
+    if (!key) continue;
+
+    const existing = byKey.get(key);
+    const amount = String(ord.status || '').toLowerCase() === 'cancelled' ? 0 : Number(ord.total || 0);
+    const location = [ord.city, ord.state].filter(Boolean).join(', ') || 'India';
+    const ts = Number(ord.ts || 0);
+
+    if (existing) {
+      existing.totalOrders += 1;
+      existing.totalSpentInr += amount;
+      if (ts > existing.lastOrderTs) existing.lastOrderTs = ts;
+      if (!existing.email && cleanEmail) existing.email = cleanEmail;
+    } else {
+      byKey.set(key, {
+        id: key,
+        name: ord.name || 'ZAVRA Client',
+        email: cleanEmail || '—',
+        phone: cleanPhone || '—',
+        location,
+        totalOrders: 1,
+        totalSpentInr: amount,
+        lastOrderTs: ts,
+        status: blockedPhones[key] ? 'Blocked' : 'Active',
+      });
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) => b.totalSpentInr - a.totalSpentInr);
+}
+
+export function filterReturns(
+  returns: ReturnRequest[],
+  statusFilter: string,
+  query: string,
+): ReturnRequest[] {
+  const q = query.trim().toLowerCase();
+  return returns.filter((r) => {
+    if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+    if (!q) return true;
+    const hay = `${r.id} ${r.orderId} ${r.customerName} ${r.productName} ${r.reason}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+export function filterSupportTickets(
+  tickets: SupportTicket[],
+  statusFilter: string,
+  priorityFilter: string,
+  query: string,
+): SupportTicket[] {
+  const q = query.trim().toLowerCase();
+  return tickets.filter((t) => {
+    if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+    if (priorityFilter !== 'ALL' && t.priority !== priorityFilter) return false;
+    if (!q) return true;
+    const hay = `${t.id} ${t.customerName} ${t.subject} ${t.customerEmail}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+export function computeCouponStatusCounts(
+  coupons: CouponCode[],
+  todayIso = new Date().toISOString().slice(0, 10),
+): {
+  total: number;
+  active: number;
+  expired: number;
+  paused: number;
+  totalUsedCount: number;
+} {
+  let active = 0;
+  let expired = 0;
+  let paused = 0;
+  let totalUsedCount = 0;
+
+  for (const c of coupons) {
+    totalUsedCount += Number(c.usedCount || 0);
+    if (c.expiryDate && c.expiryDate < todayIso) {
+      expired += 1;
+    } else if (c.active) {
+      active += 1;
+    } else {
+      paused += 1;
+    }
+  }
+
+  return {
+    total: coupons.length,
+    active,
+    expired,
+    paused,
+    totalUsedCount,
+  };
+}
+
 export function buildCsvDownload(headers: string[], rows: (string | number)[][]): string {
   const escape = (val: string | number) => {
     const s = String(val ?? '');
@@ -704,3 +901,4 @@ export function buildCsvDownload(headers: string[], rows: (string | number)[][])
   };
   return [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
 }
+

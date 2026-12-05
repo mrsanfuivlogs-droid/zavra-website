@@ -1,34 +1,42 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  BarChart3,
+  Bell,
   Boxes,
-  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   CreditCard,
+  Crown,
   Edit3,
   ExternalLink,
   FolderTree,
+  Headphones,
   LayoutDashboard,
   Lock,
   LogOut,
   Megaphone,
   Menu,
-  MessageCircle,
   Package,
   Plus,
   ReceiptText,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   ShoppingBag,
+  Sparkles,
   Tag,
-  Trash2,
-  TrendingUp,
   Upload,
+  User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
   AdCampaign,
   AdPixelConfig,
+  AdminActivityEntry,
   AdminSectionTab,
   CategoryGroup,
   CouponCode,
@@ -41,7 +49,9 @@ import type {
   OrderRecord,
   PaymentGatewayConfig,
   Product,
+  ReturnRequest,
   SiteConfig,
+  SupportTicket,
   WholesaleBanner,
   WholesaleProduct,
 } from '../types/zavra';
@@ -56,6 +66,8 @@ import {
   adminDeleteWholesaleBanner,
   adminDeleteWholesaleProduct,
   adminLoadAllOrders,
+  adminSaveAdminExt,
+  adminSaveCategoriesBundle,
   adminSaveCategoryDoc,
   adminSaveHeroSlide,
   adminSaveHomeCatalogue,
@@ -70,7 +82,6 @@ import {
   logoutUser,
 } from '../services/firebaseService';
 import {
-  buildWhatsAppUrl,
   computeAdminSummary,
   discountPercent,
   formatPrice,
@@ -81,6 +92,7 @@ import {
   withBase,
 } from '../utils/zavraLogic';
 import {
+  INITIAL_ACTIVITY_LOG,
   INITIAL_AD_CAMPAIGNS,
   INITIAL_AD_PIXEL_CONFIG,
   INITIAL_COUPONS,
@@ -88,11 +100,26 @@ import {
   INITIAL_GST_SETTLEMENTS,
   INITIAL_MARKETING_LINKS,
   INITIAL_PAYMENT_GATEWAYS,
-  computeAdMetrics,
-  computeGstSummary,
+  INITIAL_RETURN_REQUESTS,
+  INITIAL_SUPPORT_TICKETS,
 } from '../utils/adminAnalytics';
 import { ZavraShoppingLogo } from './admin/ZavraLogo';
 import { AdminLoginScreen } from './admin/AdminLoginScreen';
+import {
+  AdminDashboardOverview,
+  OrdersManagementView,
+  ProductsDepartmentView,
+  WebsiteSettingsView,
+  WholesaleManagementView,
+} from './admin/AdminMainSections';
+import {
+  AdminProfileView,
+  CustomersView,
+  InventoryStockView,
+  NotificationsActivityView,
+  ReturnsRefundsView,
+  SupportTicketsView,
+} from './admin/AdminOpsViews';
 import { SalesReportView } from './admin/SalesReportView';
 import { DeliveryPaymentView } from './admin/DeliveryPaymentView';
 import { CouponsBannersLinksView } from './admin/CouponsBannersLinksView';
@@ -194,18 +221,10 @@ function getProductPreviewImage(p: Product): string {
   );
 }
 
-function getWholesalePreviewImage(w: WholesaleProduct): string {
-  return withBase(
-    w.imgs?.[0] ||
-      WHOLESALE_DEF_IMGS[w.cat] ||
-      '/assets/zavra/look_1_sarees.jpg',
-  );
-}
-
 function describeSyncResult(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err || '');
   if (msg.toLowerCase().includes('permission')) {
-    return 'Updated locally; Firestore write permission denied for this account.';
+    return 'Saved locally; Firestore write permission denied for this account.';
   }
   return 'Updated in workspace preview; verify Firebase authentication to sync cloud.';
 }
@@ -237,6 +256,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AdminSectionTab>(initialTab);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [productsMenuOpen, setProductsMenuOpen] = useState(true);
+  const [ordersMenuOpen, setOrdersMenuOpen] = useState(true);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [inspectingProduct, setInspectingProduct] = useState<Product | null>(null);
+
   const [previewBypass, setPreviewBypass] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -251,20 +276,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Extended A-to-Z Modules State (persisted locally so updates survive reload)
-  const initialExt = useMemo(
-    () =>
-      readLocalJson(ADMIN_EXT_STORAGE_KEY, {
-        deliveryPartners: INITIAL_DELIVERY_PARTNERS,
-        paymentGateways: INITIAL_PAYMENT_GATEWAYS,
-        coupons: INITIAL_COUPONS,
-        marketingLinks: INITIAL_MARKETING_LINKS,
-        gstSettlements: INITIAL_GST_SETTLEMENTS,
-        adCampaigns: INITIAL_AD_CAMPAIGNS,
-        adPixelConfig: INITIAL_AD_PIXEL_CONFIG,
-      }),
-    [],
-  );
+  // Extended A-to-Z Modules State (persisted locally + synced to Firestore when signed in)
+  const initialExt = useMemo(() => {
+    const stored = readLocalJson<Record<string, unknown>>(ADMIN_EXT_STORAGE_KEY, {});
+    return {
+      deliveryPartners: (stored.deliveryPartners as DeliveryPartner[]) || INITIAL_DELIVERY_PARTNERS,
+      paymentGateways: (stored.paymentGateways as PaymentGatewayConfig[]) || INITIAL_PAYMENT_GATEWAYS,
+      coupons: (stored.coupons as CouponCode[]) || INITIAL_COUPONS,
+      marketingLinks: (stored.marketingLinks as MarketingLink[]) || INITIAL_MARKETING_LINKS,
+      gstSettlements: (stored.gstSettlements as GstSettlementRecord[]) || INITIAL_GST_SETTLEMENTS,
+      adCampaigns: (stored.adCampaigns as AdCampaign[]) || INITIAL_AD_CAMPAIGNS,
+      adPixelConfig: (stored.adPixelConfig as AdPixelConfig) || INITIAL_AD_PIXEL_CONFIG,
+      returns: (stored.returns as ReturnRequest[]) || INITIAL_RETURN_REQUESTS,
+      supportTickets: (stored.supportTickets as SupportTicket[]) || INITIAL_SUPPORT_TICKETS,
+      blockedCustomers: (stored.blockedCustomers as Record<string, boolean>) || {},
+      activityLog: (stored.activityLog as AdminActivityEntry[]) || INITIAL_ACTIVITY_LOG,
+    };
+  }, []);
 
   const [deliveryPartners, setDeliveryPartners] = useState<DeliveryPartner[]>(
     initialExt.deliveryPartners,
@@ -281,9 +309,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   );
   const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>(initialExt.adCampaigns);
   const [adPixelConfig, setAdPixelConfig] = useState<AdPixelConfig>(initialExt.adPixelConfig);
+  const [returns, setReturns] = useState<ReturnRequest[]>(initialExt.returns);
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>(
+    initialExt.supportTickets,
+  );
+  const [blockedCustomers, setBlockedCustomers] = useState<Record<string, boolean>>(
+    initialExt.blockedCustomers,
+  );
+  const [activityLog, setActivityLog] = useState<AdminActivityEntry[]>(initialExt.activityLog);
+
+  const logActivity = (
+    action: string,
+    details: string,
+    category: AdminActivityEntry['category'],
+  ) => {
+    const entry: AdminActivityEntry = {
+      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      actor: user?.displayName || user?.email || 'Super Admin',
+      action,
+      details,
+      category,
+      ts: Date.now(),
+      read: false,
+    };
+    setActivityLog((prev) => [entry, ...prev].slice(0, 60));
+  };
 
   useEffect(() => {
-    writeLocalJson(ADMIN_EXT_STORAGE_KEY, {
+    const payload = {
       deliveryPartners,
       paymentGateways,
       coupons,
@@ -291,8 +344,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       gstSettlements,
       adCampaigns,
       adPixelConfig,
-    });
+      returns,
+      supportTickets,
+      blockedCustomers,
+      activityLog,
+    };
+    writeLocalJson(ADMIN_EXT_STORAGE_KEY, payload);
+
+    if (!user) return;
+    const timer = window.setTimeout(() => {
+      void adminSaveAdminExt({
+        deliveryPartners,
+        paymentGateways,
+        coupons,
+        marketingLinks,
+        gstSettlements,
+        adCampaigns,
+        adPixelConfig,
+        returns,
+        supportTickets,
+        blockedCustomers,
+      }).catch(() => {
+        // Ignore background cloud sync failures in local preview
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
   }, [
+    user,
     deliveryPartners,
     paymentGateways,
     coupons,
@@ -300,6 +378,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     gstSettlements,
     adCampaigns,
     adPixelConfig,
+    returns,
+    supportTickets,
+    blockedCustomers,
+    activityLog,
   ]);
 
   useEffect(() => {
@@ -461,66 +543,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     [products, wholesaleProducts, heroSlides, wholesaleBanners, categories, orders],
   );
 
-  const gstStats = useMemo(
-    () => computeGstSummary(gstSettlements, products),
-    [gstSettlements, products],
-  );
-
-  const adStats = useMemo(() => computeAdMetrics(adCampaigns), [adCampaigns]);
-
-  const lowStockProducts = useMemo(
-    () => products.filter((p) => (p.st ?? 0) <= 5).slice(0, 8),
-    [products],
-  );
-
-  const filteredRetailProducts = useMemo(() => {
-    const q = retailSearch.trim().toLowerCase();
-    return products.filter((p) => {
-      const isVisible = !p.status || p.status === 'Active';
-      if (retailDeptFilter !== 'all' && p.c !== retailDeptFilter) return false;
-      if (retailStockFilter === 'in' && (p.st ?? 0) <= 5) return false;
-      if (retailStockFilter === 'low' && ((p.st ?? 0) <= 0 || (p.st ?? 0) > 5)) return false;
-      if (retailStockFilter === 'out' && (p.st ?? 0) > 0) return false;
-      if (retailVisibilityFilter === 'active' && !isVisible) return false;
-      if (retailVisibilityFilter === 'hidden' && isVisible) return false;
-      if (q) {
-        const hay = `${p.n} ${p.sku} ${p.s} ${p.c} ${p.mat || ''} ${p.desc || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [products, retailSearch, retailDeptFilter, retailStockFilter, retailVisibilityFilter]);
-
-  const filteredWholesaleProducts = useMemo(() => {
-    const q = wsSearch.trim().toLowerCase();
-    return wholesaleProducts.filter((w) => {
-      if (wsCatFilter !== 'all' && w.cat !== wsCatFilter) return false;
-      if (wsStatusFilter === 'active' && w.on === false) return false;
-      if (wsStatusFilter === 'paused' && w.on !== false) return false;
-      if (q) {
-        const hay = `${w.name} ${w.id} ${w.cat} ${w.sub || ''} ${w.fabric || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [wholesaleProducts, wsSearch, wsCatFilter, wsStatusFilter]);
-
-  const filteredOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (orderStatusFilter !== 'ALL' && o.status !== orderStatusFilter) return false;
-      if (q) {
-        const hay = `${o.id} ${o.name} ${o.phone} ${o.city} ${o.email}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [orders, orderSearch, orderStatusFilter]);
-
   const handleRefreshAll = async () => {
     setRefreshing(true);
     try {
       await Promise.all([onRefreshStore(), loadOrders()]);
+      logActivity('Store & Orders Refreshed', 'Synced latest Firebase catalog & order records', 'Settings');
       onToast('Store & orders refreshed');
     } finally {
       setRefreshing(false);
@@ -528,10 +555,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   // --- Retail CRUD handlers ---
-  const openNewRetailModal = () => {
+  const openNewRetailModal = (defaultDept?: string) => {
     setRetailEditingId(null);
     setRetailFormError(null);
-    const defaultGrp = categories[0]?.id || 'women';
+    const defaultGrp = defaultDept || categories[0]?.id || 'women';
     setRetailForm({
       name: '',
       grp: defaultGrp,
@@ -539,8 +566,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       price: '1999',
       old: '2999',
       fixedPrice: false,
-      gstRate: '5',
-      hsnCode: '5007',
+      gstRate: defaultGrp === 'kitchen' ? '18' : '5',
+      hsnCode: defaultGrp === 'kitchen' ? '7323' : '5007',
       stock: '15',
       sku: `ZV-${Date.now().toString().slice(-6)}`,
       brand: settingsForm.storeName || 'ZAVRA',
@@ -690,20 +717,87 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       return [updatedProduct, ...prev];
     });
 
+    logActivity(
+      retailEditingId ? 'Product Updated' : 'Product Added',
+      `${updatedProduct.n} (${updatedProduct.c}/${updatedProduct.s}) · ₹${updatedProduct.p}`,
+      'Product',
+    );
     setRetailSaving(false);
     setRetailEditorOpen(false);
     onToast(syncedCloud ? `Saved "${updatedProduct.n}" to Cloud` : `Saved "${updatedProduct.n}"`);
   };
 
-  const handleToggleProductVisibility = (p: Product) => {
+  const handleToggleProductVisibility = async (p: Product) => {
     const nextStatus = !p.status || p.status === 'Active' ? 'Hidden' : 'Active';
     onUpdateProducts((prev) =>
       prev.map((item) => (item.id === p.id ? { ...item, status: nextStatus } : item)),
     );
+    if (user) {
+      try {
+        await adminSaveProduct({
+          id: p.id,
+          name: p.n,
+          cat: p.s,
+          grp: p.c,
+          price: p.p,
+          old: p.m,
+          stock: p.st ?? 0,
+          desc: p.desc || '',
+          img: p.imgs?.[0] || '',
+          imgs: p.imgs || [],
+          sku: p.sku,
+          sizes: p.sz,
+          colors: p.cl,
+          fabric: p.mat,
+          occ: p.occ,
+          care: p.care,
+          madein: p.orig,
+          brand: p.brand,
+          status: nextStatus,
+        });
+      } catch (errObj) {
+        setSyncNotice(describeSyncResult(errObj));
+      }
+    }
+    logActivity('Product Visibility Changed', `"${p.n}" set to ${nextStatus}`, 'Product');
     onToast(`"${p.n}" is now ${nextStatus === 'Active' ? 'Visible on Storefront' : 'Hidden'}`);
   };
 
-  const handleBulkRetailUpload = (e: React.FormEvent) => {
+  const handleQuickUpdateStock = async (productId: string, nextStock: number) => {
+    const cleanStock = Math.max(0, nextStock);
+    const target = products.find((p) => p.id === productId);
+    onUpdateProducts((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, st: cleanStock } : p)),
+    );
+    if (user && target) {
+      try {
+        await adminSaveProduct({
+          id: target.id,
+          name: target.n,
+          cat: target.s,
+          grp: target.c,
+          price: target.p,
+          old: target.m,
+          stock: cleanStock,
+          desc: target.desc || '',
+          img: target.imgs?.[0] || '',
+          imgs: target.imgs || [],
+          sku: target.sku,
+          sizes: target.sz,
+          colors: target.cl,
+          status: target.status || 'Active',
+        });
+      } catch (errObj) {
+        setSyncNotice(describeSyncResult(errObj));
+      }
+    }
+    if (target) {
+      logActivity('Stock Restocked', `${target.n} stock updated to ${cleanStock} units`, 'Product');
+    }
+    onToast(`Updated stock to ${cleanStock} units`);
+  };
+
+  const handleBulkRetailUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     const lines = retailBulkCsv
       .split(/\r?\n/)
@@ -722,8 +816,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const gstRate = Number(gstStr) || 5;
       const cleanGrp = grp || 'women';
       const cleanCat = cat || 'Sarees';
+      const sku = `ZV-CSV-${Date.now().toString().slice(-4)}-${idx + 1}`;
+      const imgUrl = IM_MAP[`${cleanGrp}|${cleanCat}`]?.[0] || '/assets/zavra/look_1_sarees.jpg';
+      let id = `local-csv-${Date.now()}-${idx}`;
+      if (user) {
+        try {
+          const cloudId = await adminSaveProduct({
+            name,
+            cat: cleanCat,
+            grp: cleanGrp,
+            price,
+            old: fixedPrice ? price : mrp,
+            stock,
+            desc: desc || `${name} crafted by ZAVRA.`,
+            img: imgUrl,
+            imgs: [imgUrl],
+            sku,
+            sizes: ['S', 'M', 'L', 'XL'],
+            colors: ['Standard'],
+            brand: 'ZAVRA',
+            status: 'Active',
+          });
+          id = `f${cloudId}`;
+        } catch {
+          // Fallback to local id
+        }
+      }
       created.push({
-        id: `local-csv-${Date.now()}-${idx}`,
+        id,
         n: name,
         c: cleanGrp,
         s: cleanCat,
@@ -735,8 +855,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         st: stock,
         sz: ['S', 'M', 'L', 'XL'],
         cl: ['Standard'],
-        sku: `ZV-CSV-${Date.now().toString().slice(-4)}-${idx + 1}`,
-        imgs: [IM_MAP[`${cleanGrp}|${cleanCat}`]?.[0] || '/assets/zavra/look_1_sarees.jpg'],
+        sku,
+        imgs: [imgUrl],
         brand: 'ZAVRA',
         desc: desc || `${name} crafted by ZAVRA.`,
         status: 'Active',
@@ -747,6 +867,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       return;
     }
     onUpdateProducts((prev) => [...created, ...prev]);
+    logActivity('Bulk CSV Upload', `Added ${created.length} retail SKUs via CSV`, 'Product');
     setRetailBulkCsv('');
     setRetailBulkModalOpen(false);
     onToast(`Uploaded ${created.length} product(s) to catalogue`);
@@ -754,6 +875,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleDeleteRetailProduct = async (p: Product) => {
     onUpdateProducts((prev) => prev.filter((item) => item.id !== p.id));
+    logActivity('Product Deleted', `Removed "${p.n}" (${p.sku})`, 'Product');
     if (user && p.id.startsWith('f')) {
       try {
         await adminDeleteProduct(p.id);
@@ -869,6 +991,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const exists = prev.some((x) => x.id === id);
       return exists ? prev.map((x) => (x.id === id ? saved : x)) : [saved, ...prev];
     });
+    logActivity(
+      wsEditingId ? 'Wholesale Lot Updated' : 'Wholesale Lot Added',
+      `${saved.name} · MOQ ${saved.moq} ${saved.unit || 'pcs'}`,
+      'Product',
+    );
 
     setWsSaving(false);
     setWsEditorOpen(false);
@@ -885,11 +1012,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         setSyncNotice(describeSyncResult(errObj));
       }
     }
+    logActivity('Wholesale Status Updated', `${w.name} marked ${next.on ? 'Active' : 'Paused'}`, 'Product');
     onToast(`${w.name} marked ${next.on ? 'Active' : 'Paused'}`);
   };
 
   const handleDeleteWholesaleProduct = async (w: WholesaleProduct) => {
     onUpdateWholesaleProducts((prev) => prev.filter((x) => x.id !== w.id));
+    logActivity('Wholesale Lot Removed', `Deleted "${w.name}"`, 'Product');
     if (user && w.id.startsWith('wp_')) {
       try {
         await adminDeleteWholesaleProduct(w.id);
@@ -939,12 +1068,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       }
       return [...prev, nextSlide];
     });
+    logActivity('Hero Banner Saved', `Updated hero banner "${nextSlide.title}"`, 'Marketing');
     setSlideEditorOpen(false);
     onToast(`Saved hero slide "${nextSlide.title}"`);
   };
 
   const handleDeleteHeroSlide = async (slide: HeroSlide, idx: number) => {
     onUpdateHeroSlides((prev) => prev.filter((_, i) => i !== idx));
+    logActivity('Hero Banner Deleted', `Deleted hero banner "${slide.title}"`, 'Marketing');
     if (user && slide.id && !slide.id.startsWith('women-') && !slide.id.startsWith('men-') && !slide.id.startsWith('slide-')) {
       try {
         await adminDeleteHeroSlide(slide.id);
@@ -986,12 +1117,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const exists = prev.some((b) => b.id === saved.id);
       return exists ? prev.map((b) => (b.id === saved.id ? saved : b)) : [...prev, saved];
     });
+    logActivity('Wholesale Banner Saved', `Slot #${saved.slot} updated`, 'Marketing');
     setWsBannerEditorOpen(false);
     onToast('Saved wholesale banner');
   };
 
   const handleDeleteWsBanner = async (id: string) => {
     onUpdateWholesaleBanners((prev) => prev.filter((b) => b.id !== id));
+    logActivity('Wholesale Banner Removed', `Removed banner ${id}`, 'Marketing');
     if (user) {
       try {
         await adminDeleteWholesaleBanner(id);
@@ -1002,22 +1135,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     onToast('Removed wholesale banner');
   };
 
-  // --- Unlimited Categories & Home Catalogue handlers ---
+  // --- Categories & Home Catalogue handlers ---
+  const syncCategoriesToCloud = async (nextCats: CategoryGroup[]) => {
+    if (!user) return;
+    try {
+      await adminSaveCategoriesBundle(nextCats);
+    } catch (errObj) {
+      setSyncNotice(describeSyncResult(errObj));
+    }
+  };
+
   const handleAddMainCategory = ({ name, img }: { name: string; img?: string }) => {
     const id = slugify(name) || `cat-${Date.now()}`;
     if (categories.some((c) => c.id === id)) {
       onToast(`Category "${name}" already exists`);
       return;
     }
-    onUpdateCategories((prev) => [
-      ...prev,
-      { id, n: name, subs: [], img, active: true },
-    ]);
+    const nextCats = [...categories, { id, n: name, subs: [], img, active: true }];
+    onUpdateCategories(nextCats);
+    void syncCategoriesToCloud(nextCats);
+    logActivity('Category Created', `Added main category "${name}"`, 'Category');
     onToast(`Created category "${name}"`);
   };
 
   const handleRemoveMainCategory = (grpId: string) => {
-    onUpdateCategories((prev) => prev.filter((c) => c.id !== grpId));
+    const nextCats = categories.filter((c) => c.id !== grpId);
+    onUpdateCategories(nextCats);
+    void syncCategoriesToCloud(nextCats);
+    logActivity('Category Removed', `Removed department "${grpId}"`, 'Category');
     onToast('Removed category');
   };
 
@@ -1033,61 +1178,66 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     desc?: string;
   }) => {
     const docId = `cat_${slugify(`${grpId}-${name}`)}`;
-    onUpdateCategories((prev) =>
-      prev.map((grp) => {
-        if (grp.id !== grpId) return grp;
-        const subs = grp.subs.includes(name) ? grp.subs : [...grp.subs, name];
-        return {
-          ...grp,
-          subs,
-          subMeta: {
-            ...(grp.subMeta || {}),
-            [name]: { img, desc, active: true },
-          },
-        };
-      }),
-    );
+    const nextCats = categories.map((grp) => {
+      if (grp.id !== grpId) return grp;
+      const subs = grp.subs.includes(name) ? grp.subs : [...grp.subs, name];
+      return {
+        ...grp,
+        subs,
+        subMeta: {
+          ...(grp.subMeta || {}),
+          [name]: { img, desc, active: true },
+        },
+      };
+    });
+    onUpdateCategories(nextCats);
     if (user) {
       try {
-        await adminSaveCategoryDoc(docId, {
-          group: grpId,
-          en: name,
-          ord: Date.now(),
-        });
+        await Promise.all([
+          adminSaveCategoryDoc(docId, {
+            group: grpId,
+            en: name,
+            ord: Date.now(),
+          }),
+          adminSaveCategoriesBundle(nextCats),
+        ]);
       } catch (errObj) {
         setSyncNotice(describeSyncResult(errObj));
       }
     }
+    logActivity('Subcategory Added', `Added "${name}" under ${grpId}`, 'Category');
     onToast(`Added "${name}" subcategory`);
   };
 
   const handleBulkAddSubCategories = (
     rows: { grpId: string; name: string; desc?: string }[],
   ) => {
-    onUpdateCategories((prev) =>
-      prev.map((grp) => {
-        const matching = rows.filter((r) => r.grpId === grp.id);
-        if (matching.length === 0) return grp;
-        const nextSubs = [...grp.subs];
-        const nextMeta = { ...(grp.subMeta || {}) };
-        for (const r of matching) {
-          if (!nextSubs.includes(r.name)) nextSubs.push(r.name);
-          if (r.desc) nextMeta[r.name] = { ...(nextMeta[r.name] || {}), desc: r.desc };
-        }
-        return { ...grp, subs: nextSubs, subMeta: nextMeta };
-      }),
-    );
+    const nextCats = categories.map((grp) => {
+      const matching = rows.filter((r) => r.grpId === grp.id);
+      if (matching.length === 0) return grp;
+      const nextSubs = [...grp.subs];
+      const nextMeta = { ...(grp.subMeta || {}) };
+      for (const r of matching) {
+        if (!nextSubs.includes(r.name)) nextSubs.push(r.name);
+        if (r.desc) nextMeta[r.name] = { ...(nextMeta[r.name] || {}), desc: r.desc };
+      }
+      return { ...grp, subs: nextSubs, subMeta: nextMeta };
+    });
+    onUpdateCategories(nextCats);
+    void syncCategoriesToCloud(nextCats);
+    logActivity('Bulk Subcategories Uploaded', `Added ${rows.length} subcategories via CSV`, 'Category');
     onToast(`Uploaded ${rows.length} subcategories`);
   };
 
   const handleRemoveSubCategory = (grpId: string, subName: string) => {
-    onUpdateCategories((prev) =>
-      prev.map((grp) =>
-        grp.id === grpId
-          ? { ...grp, subs: grp.subs.filter((s) => s !== subName) }
-          : grp,
-      ),
+    const nextCats = categories.map((grp) =>
+      grp.id === grpId
+        ? { ...grp, subs: grp.subs.filter((s) => s !== subName) }
+        : grp,
     );
+    onUpdateCategories(nextCats);
+    void syncCategoriesToCloud(nextCats);
+    logActivity('Subcategory Removed', `Removed "${subName}" from ${grpId}`, 'Category');
     onToast(`Removed subcategory "${subName}"`);
   };
 
@@ -1145,6 +1295,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         setSyncNotice(describeSyncResult(errObj));
       }
     }
+    logActivity('Homepage Tile Saved', `Updated "${nextTile.n}" in ${currentHomeSection.t}`, 'Category');
     onToast(`Updated catalogue section "${currentHomeSection.t}"`);
   };
 
@@ -1162,6 +1313,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         setSyncNotice(describeSyncResult(errObj));
       }
     }
+    logActivity('Homepage Tile Removed', `Removed tile #${tileIdx + 1} from ${secId}`, 'Category');
     onToast('Removed catalogue tile');
   };
 
@@ -1190,15 +1342,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         setSyncNotice(describeSyncResult(errObj));
       }
     }
+    logActivity('Wholesale Cover Updated', `Updated cover for ${wsCatEditId}`, 'Category');
     setWsCatEditId(null);
     onToast('Updated wholesale category cover');
   };
 
-  // --- Orders handlers ---
+  // --- Orders, Returns, Support & Customer Handlers ---
   const handleOrderStatusChange = async (orderId: string, nextStatus: string) => {
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o)),
     );
+    logActivity('Order Status Updated', `Order #${orderId} → ${nextStatus}`, 'Order');
     try {
       await adminUpdateOrderStatus(orderId, nextStatus);
       onToast(`Order #${orderId} → ${nextStatus}`);
@@ -1207,7 +1361,51 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // --- Settings handler ---
+  const handleUpdateReturnStatus = (id: string, nextStatus: ReturnRequest['status']) => {
+    setReturns((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r)),
+    );
+    logActivity('Return Request Updated', `${id} marked ${nextStatus}`, 'Order');
+    onToast(`Return ${id} → ${nextStatus === 'Completed' ? 'Refunded' : nextStatus}`);
+  };
+
+  const handleReplyTicket = (ticketId: string, replyText: string, resolve = false) => {
+    const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setSupportTickets((prev) =>
+      prev.map((t) =>
+        t.id === ticketId
+          ? {
+              ...t,
+              status: resolve ? 'Resolved' : t.status === 'New' ? 'In Progress' : t.status,
+              messages: [...t.messages, { sender: 'Admin', text: replyText, time: timeLabel }],
+            }
+          : t,
+      ),
+    );
+    logActivity('Support Reply Sent', `Replied to ticket ${ticketId}`, 'Support');
+    onToast(`Sent reply on ${ticketId}`);
+  };
+
+  const handleUpdateTicketStatus = (ticketId: string, nextStatus: SupportTicket['status']) => {
+    setSupportTickets((prev) =>
+      prev.map((t) => (t.id === ticketId ? { ...t, status: nextStatus } : t)),
+    );
+    logActivity('Support Ticket Updated', `Ticket ${ticketId} → ${nextStatus}`, 'Support');
+    onToast(`Ticket ${ticketId} → ${nextStatus}`);
+  };
+
+  const handleToggleBlockCustomer = (customerKey: string, name: string) => {
+    const currentlyBlocked = Boolean(blockedCustomers[customerKey]);
+    setBlockedCustomers((prev) => ({ ...prev, [customerKey]: !currentlyBlocked }));
+    logActivity(
+      currentlyBlocked ? 'Customer Unblocked' : 'Customer Blocked',
+      `${name} (${customerKey})`,
+      'Support',
+    );
+    onToast(`${name} is now ${currentlyBlocked ? 'Active' : 'Blocked'}`);
+  };
+
+  // --- Settings & Backup handlers ---
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSettingsSaving(true);
@@ -1216,6 +1414,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       phones: parseCsvList(phonesInput),
     };
     onUpdateSiteConfig(updated);
+    logActivity('Website Settings Saved', `Updated live config for ${updated.storeName}`, 'Settings');
     if (user) {
       try {
         await adminSaveSiteConfig(updated);
@@ -1229,6 +1428,73 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       onToast('Settings applied in local preview');
     }
     setSettingsSaving(false);
+  };
+
+  const handleExportBackup = () => {
+    const backup = {
+      exportedAt: new Date().toISOString(),
+      store: settingsForm.storeName || 'ZAVRA',
+      products,
+      categories,
+      homeSections,
+      heroSlides,
+      wholesaleProducts,
+      wholesaleBanners,
+      wholesaleCatImages,
+      siteConfig: settingsForm,
+      adminExt: {
+        deliveryPartners,
+        paymentGateways,
+        coupons,
+        marketingLinks,
+        gstSettlements,
+        adCampaigns,
+        adPixelConfig,
+        returns,
+        supportTickets,
+      },
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `zavra-store-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    logActivity('JSON Backup Exported', 'Downloaded complete ZAVRA storefront backup', 'Settings');
+    onToast('Downloaded full JSON backup');
+  };
+
+  const handleImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (Array.isArray(parsed.products)) onUpdateProducts(parsed.products as Product[]);
+      if (Array.isArray(parsed.categories)) {
+        const nextCats = parsed.categories as CategoryGroup[];
+        onUpdateCategories(nextCats);
+        void syncCategoriesToCloud(nextCats);
+      }
+      if (Array.isArray(parsed.homeSections)) {
+        onUpdateHomeSections(parsed.homeSections as HomeSection[]);
+      }
+      if (Array.isArray(parsed.heroSlides)) {
+        onUpdateHeroSlides(parsed.heroSlides as HeroSlide[]);
+      }
+      if (Array.isArray(parsed.wholesaleProducts)) {
+        onUpdateWholesaleProducts(parsed.wholesaleProducts as WholesaleProduct[]);
+      }
+      if (parsed.siteConfig && typeof parsed.siteConfig === 'object') {
+        const cfg = parsed.siteConfig as SiteConfig;
+        onUpdateSiteConfig(cfg);
+        setSettingsForm(cfg);
+        if (user) void adminSaveSiteConfig(cfg);
+      }
+      logActivity('Backup Restored', `Imported snapshot from ${file.name}`, 'Settings');
+      onToast('Restored store configuration from JSON backup');
+    } catch {
+      onToast('Invalid JSON backup file');
+    }
   };
 
   // --- Auth Gate handlers ---
@@ -1277,180 +1543,285 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     );
   }
 
-  const NAV_ITEMS: {
+  const unreadNotifCount = activityLog.filter((a) => !a.read).length;
+
+  const PRODUCT_SUB_LINKS: { id: AdminSectionTab; label: string; count?: number }[] = [
+    { id: 'retail', label: 'All Products', count: products.length },
+    { id: 'women-section', label: "Women's Collection" },
+    { id: 'men-section', label: "Men's Collection" },
+    { id: 'kids-section', label: 'Kids & Baby' },
+    { id: 'kitchen-section', label: 'Kitchen & Home' },
+    { id: 'inventory', label: 'Inventory & Stock' },
+  ];
+
+  const NAV_PRIMARY: {
     id: AdminSectionTab;
     label: string;
     icon: React.ReactNode;
     count?: number;
   }[] = [
-    { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    {
-      id: 'retail',
-      label: 'Products (A–Z)',
-      icon: <ShoppingBag className="w-4 h-4" />,
-      count: summary.retailCount,
-    },
-    {
-      id: 'wholesale',
-      label: 'Wholesale Lots',
-      icon: <Boxes className="w-4 h-4" />,
-      count: summary.wholesaleCount,
-    },
-    {
-      id: 'catalogue',
-      label: 'Catalogue & Categories',
-      icon: <FolderTree className="w-4 h-4" />,
-      count: summary.subCategoryCount,
-    },
-    {
-      id: 'sales',
-      label: 'Sales Report (Line)',
-      icon: <TrendingUp className="w-4 h-4" />,
-    },
-    {
-      id: 'logistics',
-      label: 'Delivery & Gateways',
-      icon: <CreditCard className="w-4 h-4" />,
-      count: deliveryPartners.filter((d) => d.active).length,
-    },
-    {
-      id: 'banners',
-      label: 'Coupons, Banners & Links',
-      icon: <Tag className="w-4 h-4" />,
-      count: coupons.filter((c) => c.active).length,
-    },
-    {
-      id: 'gst',
-      label: 'GST & Settlement',
-      icon: <ReceiptText className="w-4 h-4" />,
-    },
-    {
-      id: 'ads',
-      label: 'Ad Manager (IG/FB/G)',
-      icon: <Megaphone className="w-4 h-4" />,
-      count: adCampaigns.filter((a) => a.status === 'Active').length,
-    },
-    {
-      id: 'orders',
-      label: 'Orders & Dispatch',
-      icon: <Package className="w-4 h-4" />,
-      count: summary.orderCount,
-    },
-    { id: 'settings', label: 'Site Settings', icon: <Settings className="w-4 h-4" /> },
+    { id: 'catalogue', label: 'Categories', icon: <FolderTree className="w-4 h-4" />, count: summary.subCategoryCount },
+    { id: 'wholesale', label: 'Wholesale & Bulk', icon: <Boxes className="w-4 h-4" />, count: summary.wholesaleCount },
+    { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
+    { id: 'logistics', label: 'Payment & Delivery', icon: <CreditCard className="w-4 h-4" />, count: paymentGateways.filter((g) => g.active).length },
+    { id: 'ads', label: 'Ads Campaign', icon: <Megaphone className="w-4 h-4" />, count: adCampaigns.filter((a) => a.status === 'Active').length },
+    { id: 'banners', label: 'Coupons & Banners', icon: <Tag className="w-4 h-4" />, count: coupons.filter((c) => c.active).length },
+    { id: 'sales', label: 'Sales Reports', icon: <BarChart3 className="w-4 h-4" /> },
+    { id: 'gst', label: 'GST & Settlements', icon: <ReceiptText className="w-4 h-4" /> },
+    { id: 'support', label: 'Support Tickets', icon: <Headphones className="w-4 h-4" />, count: supportTickets.filter((t) => t.status === 'New').length || undefined },
+    { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" />, count: unreadNotifCount || undefined },
+    { id: 'settings', label: 'Website Settings', icon: <Settings className="w-4 h-4" /> },
+    { id: 'profile', label: 'Admin Profile', icon: <UserIcon className="w-4 h-4" /> },
   ];
 
-  const activeNavTitle = NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard';
+  const isProductTab = [
+    'retail',
+    'women-section',
+    'men-section',
+    'kids-section',
+    'kitchen-section',
+    'inventory',
+  ].includes(activeTab);
+
+  const isOrderTab = activeTab === 'orders' || activeTab === 'returns';
+
+  const selectTab = (tab: AdminSectionTab) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+    setNotifPopoverOpen(false);
+  };
+
+  const handleGlobalSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = globalSearch.trim();
+    if (!q) return;
+    setRetailSearch(q);
+    selectTab('retail');
+  };
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full">
-      <div className="px-4 h-14 border-b border-[#2A2520] flex items-center justify-between shrink-0">
-        <ZavraShoppingLogo variant="light" size="sm" subtitle="Admin A–Z" />
+    <div className="flex flex-col h-full bg-gradient-to-b from-[#2E0A68] via-[#4C1D95] to-[#37107A] text-white">
+      <div className="px-4 h-16 border-b border-white/10 flex items-center justify-between shrink-0">
+        <ZavraShoppingLogo
+          variant="light"
+          size="md"
+          subtitle="Shop Smart, Live Better"
+        />
         <button
           type="button"
           aria-label="Close admin sidebar"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 text-[#E5DEC9] hover:text-white"
+          className="lg:hidden p-1.5 rounded-lg text-purple-100 hover:bg-white/10 hover:text-white"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <nav aria-label="Admin sections" className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+      <nav aria-label="Admin sections" className="flex-1 px-3 py-3 space-y-1 overflow-y-auto text-xs">
+        {/* Dashboard */}
+        <button
+          type="button"
+          onClick={() => selectTab('overview')}
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-semibold transition-all ${
+            activeTab === 'overview'
+              ? 'bg-white text-[#4C1D95] shadow-md'
+              : 'text-purple-100 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <LayoutDashboard className="w-4 h-4" />
+            <span>Dashboard</span>
+          </span>
+        </button>
+
+        {/* Products Collapsible Group */}
+        <div className="pt-0.5">
+          <button
+            type="button"
+            onClick={() => setProductsMenuOpen((v) => !v)}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-semibold transition-all ${
+              isProductTab
+                ? 'bg-white/20 text-white'
+                : 'text-purple-100 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <ShoppingBag className="w-4 h-4" />
+              <span>Products</span>
+            </span>
+            {productsMenuOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 opacity-80" />
+            )}
+          </button>
+
+          {productsMenuOpen && (
+            <div className="mt-1 ml-3 pl-3 border-l border-white/15 space-y-0.5">
+              {PRODUCT_SUB_LINKS.map((sub) => {
+                const active = activeTab === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => selectTab(sub.id)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'bg-white text-[#4C1D95] font-bold shadow-xs'
+                        : 'text-purple-100/85 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{sub.label}</span>
+                    {typeof sub.count === 'number' && (
+                      <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                        {sub.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openNewRetailModal();
+                }}
+                className="w-full flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-[11px] font-semibold text-[#FDE047] hover:bg-white/10"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Product</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Orders Collapsible Group */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setOrdersMenuOpen((v) => !v)}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-semibold transition-all ${
+              isOrderTab
+                ? 'bg-white/20 text-white'
+                : 'text-purple-100 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Package className="w-4 h-4" />
+              <span>Orders</span>
+            </span>
+            {ordersMenuOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 opacity-80" />
+            )}
+          </button>
+
+          {ordersMenuOpen && (
+            <div className="mt-1 ml-3 pl-3 border-l border-white/15 space-y-0.5">
+              <button
+                type="button"
+                onClick={() => selectTab('orders')}
+                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[11px] font-medium ${
+                  activeTab === 'orders'
+                    ? 'bg-white text-[#4C1D95] font-bold shadow-xs'
+                    : 'text-purple-100/85 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <span>All Orders</span>
+                <span className="font-mono text-[10px] tabular-nums">{orders.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => selectTab('returns')}
+                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[11px] font-medium ${
+                  activeTab === 'returns'
+                    ? 'bg-white text-[#4C1D95] font-bold shadow-xs'
+                    : 'text-purple-100/85 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <span>Returns &amp; Refunds</span>
+                <span className="font-mono text-[10px] tabular-nums">{returns.length}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Remaining Modules */}
+        {NAV_PRIMARY.map((item) => {
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => {
-                setActiveTab(item.id);
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium transition-colors border whitespace-nowrap ${
+              onClick={() => selectTab(item.id)}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-semibold transition-all ${
                 active
-                  ? 'bg-[#2A2520] text-[#FAF8F4] border-[#B08B45]'
-                  : 'text-[#E5DEC9]/80 hover:text-[#FAF8F4] hover:bg-[#1F1B18] border-transparent'
+                  ? 'bg-white text-[#4C1D95] shadow-md'
+                  : 'text-purple-100 hover:bg-white/10 hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0 truncate">
-                <span className={active ? 'text-[#D4B679]' : 'text-[#E5DEC9]/65'}>
-                  {item.icon}
-                </span>
+                {item.icon}
                 <span className="truncate">{item.label}</span>
               </span>
               {typeof item.count === 'number' && (
-                <span className="font-mono tabular-nums text-[11px] text-[#D4B679]">
+                <span
+                  className={`font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-md ${
+                    active ? 'bg-[#F5F0FF] text-[#5B21B6]' : 'bg-white/15 text-purple-100'
+                  }`}
+                >
                   {item.count}
                 </span>
               )}
             </button>
           );
         })}
-      </nav>
 
-      <div className="p-3 border-t border-[#2A2520] space-y-2 text-xs">
-        <div className="px-2 py-1.5 text-[11px] text-[#E5DEC9]/75 border-b border-[#2A2520]">
-          <p className="font-medium text-[#FAF8F4] truncate">
-            {user ? user.email || user.displayName : 'Local Preview Session'}
-          </p>
-          <p className="text-[10px] text-[#D4B679]">
-            {fromFirebase ? 'Firebase Store Linked' : 'Local Seed + Browser Sync'}
-          </p>
-        </div>
-
+        {/* Logout inside Nav */}
         <button
           type="button"
-          onClick={() => onNavigate('')}
-          className="w-full flex items-center justify-between px-3 py-1.5 bg-[#1F1B18] hover:bg-[#2A2520] text-[#FAF8F4] border border-[#2A2520]"
-        >
-          <span>View www.zavra.in</span>
-          <ExternalLink className="w-3.5 h-3.5 text-[#D4B679]" />
-        </button>
-
-        {user ? (
-          <button
-            type="button"
-            onClick={() => {
+          onClick={() => {
+            if (user) {
               void logoutUser();
-              setPreviewBypass(false);
               onToast('Signed out of Admin');
-            }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-1.5 border border-[#B08B45]/50 text-[#D4B679] hover:bg-[#2A2520]"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setPreviewBypass(false)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-1.5 bg-[#B08B45] text-[#151311] font-semibold"
-          >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Back to Login Screen</span>
-          </button>
-        )}
+            }
+            setPreviewBypass(false);
+          }}
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl font-semibold text-rose-200 hover:bg-rose-500/20 hover:text-white transition-colors"
+        >
+          {user ? <LogOut className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+          <span>{user ? 'Logout' : 'Lock Session'}</span>
+        </button>
+      </nav>
+
+      {/* Bottom Version Card (Matches user screenshot 14-23-32) */}
+      <div className="p-3 border-t border-white/10 shrink-0">
+        <div className="rounded-xl bg-white/10 border border-white/15 p-3 text-center space-y-1">
+          <div className="w-7 h-7 rounded-lg bg-[#FDE047] text-[#3B0CA3] flex items-center justify-center mx-auto shadow-xs">
+            <Crown className="w-4 h-4" />
+          </div>
+          <p className="text-[11px] font-bold text-white tracking-wide">ZAVRA Admin Panel</p>
+          <p className="text-[10px] text-purple-200">Version 1.0.0</p>
+        </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#FAF8F4] text-[#151311] flex">
+    <div className="min-h-screen bg-[#F4F1FC] text-[#1F1638] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 bg-[#151311] text-[#FAF8F4] shrink-0 sticky top-0 h-screen">
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen shadow-xl shadow-[#2E0A68]/15">
         {renderSidebarContent()}
       </aside>
 
       {/* Mobile Sidebar Drawer */}
       {mobileMenuOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-[#151311]/60 flex"
+          className="lg:hidden fixed inset-0 z-50 bg-[#1F1638]/60 backdrop-blur-xs flex"
           onClick={() => setMobileMenuOpen(false)}
         >
-          <aside
-            className="w-64 bg-[#151311] text-[#FAF8F4] h-full"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <aside className="w-64 h-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
             {renderSidebarContent()}
           </aside>
         </div>
@@ -1458,744 +1829,345 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       {/* Workspace Main Viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar Contract: Breadcrumb on Left, max 2 primary action buttons on Right */}
-        <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E5DEC9] px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Top Purple-White Admin Header Bar (Matching screenshots) */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#EAE5FA] px-4 sm:px-6 h-16 flex items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               aria-label="Open admin navigation"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 border border-[#E5DEC9] text-[#151311] shrink-0"
+              className="lg:hidden p-2 rounded-xl border border-[#E5DCFA] text-[#4C1D95] hover:bg-[#F5F0FF] shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="flex items-center gap-2 text-xs min-w-0 truncate">
-              <span className="text-[#6E655B] hidden md:inline">ZAVRA</span>
-              <span className="text-[#E5DEC9] hidden md:inline">/</span>
-              <span className="text-[#6E655B] hidden sm:inline">Admin</span>
-              <span className="text-[#E5DEC9] hidden sm:inline">/</span>
-              <span className="font-semibold text-[#151311] truncate">{activeNavTitle}</span>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                user || fromFirebase
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-[#F5F0FF] text-[#5B21B6] border border-[#E5DCFA]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  user || fromFirebase ? 'bg-emerald-500' : 'bg-[#7C3AED]'
+                }`}
+              />
+              <span>{user || fromFirebase ? 'Admin Online' : 'Preview Online'}</span>
+            </span>
+
             <button
               type="button"
-              aria-label="Refresh Live Store"
-              onClick={handleRefreshAll}
+              onClick={() => void handleRefreshAll()}
               disabled={refreshing}
-              className="h-9 px-2.5 sm:px-3 border border-[#E5DEC9] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              aria-label="Sync live store"
+              title="Sync live store"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF8FF] hover:bg-[#F3EEFE] border border-[#E5DCFA] text-xs font-semibold text-[#5B21B6]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh Live</span>
+              <span>Sync</span>
+            </button>
+          </div>
+
+          {/* Center Global Search */}
+          <form
+            onSubmit={handleGlobalSearchSubmit}
+            className="hidden md:flex items-center flex-1 max-w-md relative"
+          >
+            <Search className="w-4 h-4 text-[#8E82A8] absolute left-3.5" />
+            <input
+              type="search"
+              value={globalSearch}
+              onChange={(e) => setGlobalSearch(e.target.value)}
+              placeholder="Search products, SKU, orders..."
+              className="w-full h-10 pl-10 pr-4 rounded-full border border-[#E5DCFA] bg-[#FAF8FF] text-xs focus:outline-none focus:border-[#7C3AED]"
+            />
+          </form>
+
+          {/* Right Header Controls */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('')}
+              className="h-9 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] hover:bg-[#F3EEFE] text-[#5B21B6] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">View Store</span>
             </button>
 
-            {activeTab === 'wholesale' ? (
+            <div className="relative">
               <button
                 type="button"
-                onClick={openNewWholesaleModal}
-                className="h-9 px-3 sm:px-3.5 bg-[#151311] hover:bg-[#2A2520] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                aria-label="Open notifications"
+                onClick={() => setNotifPopoverOpen((v) => !v)}
+                className="relative p-2 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] hover:bg-[#F3EEFE] text-[#5B21B6]"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="sm:hidden">New Lot</span>
-                <span className="hidden sm:inline">Add Wholesale Lot</span>
+                <Bell className="w-4 h-4" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {unreadNotifCount}
+                  </span>
+                )}
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('retail');
-                  openNewRetailModal();
-                }}
-                className="h-9 px-3 sm:px-3.5 bg-[#151311] hover:bg-[#2A2520] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="sm:hidden">Add Product</span>
-                <span className="hidden sm:inline">Add Product</span>
-              </button>
-            )}
+
+              {notifPopoverOpen && (
+                <div className="absolute right-0 mt-2 w-80 bg-white border border-[#EAE5FA] rounded-2xl shadow-xl p-4 z-50 space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-2">
+                    <span className="font-bold text-[#1F1638]">Recent Store Alerts</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActivityLog((prev) => prev.map((a) => ({ ...a, read: true })))
+                      }
+                      className="text-[11px] font-semibold text-[#7C3AED] hover:underline"
+                    >
+                      Mark all read
+                    </button>
+                  </div>
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {activityLog.slice(0, 5).map((act) => (
+                      <div key={act.id} className="p-2 rounded-xl bg-[#FAF8FF]">
+                        <p className="font-bold text-[#1F1638]">{act.action}</p>
+                        <p className="text-[11px] text-[#6B5F86] truncate">{act.details}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('notifications')}
+                    className="w-full h-8 rounded-xl bg-[#F5F0FF] text-[#5B21B6] font-semibold"
+                  >
+                    Open Full Activity Log
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => selectTab('profile')}
+              className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full border border-[#EAE5FA] bg-[#FAF8FF] hover:bg-[#F3EEFE] transition-colors"
+            >
+              <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#5B21B6] text-white text-xs font-bold flex items-center justify-center">
+                {(user?.displayName?.[0] || 'Z').toUpperCase()}
+              </span>
+              <span className="hidden sm:block text-left leading-tight">
+                <span className="block text-xs font-bold text-[#1F1638]">
+                  {user?.displayName || 'Super Admin'}
+                </span>
+                <span className="block text-[10px] text-[#6B5F86] max-w-[130px] truncate">
+                  {user?.email || 'admin@zavra.in'}
+                </span>
+              </span>
+            </button>
           </div>
         </header>
 
-        {/* Sync notice bar */}
         {syncNotice && (
-          <div
-            role="status"
-            className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs text-amber-900 flex items-center justify-between gap-3"
-          >
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-4">
             <span>{syncNotice}</span>
             <button
               type="button"
               onClick={() => setSyncNotice(null)}
-              aria-label="Dismiss sync notice"
-              className="text-amber-800 hover:text-amber-950 font-semibold"
+              className="font-semibold underline shrink-0"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1440px] w-full mx-auto">
-          {/* TAB 1: DASHBOARD OVERVIEW */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
           {activeTab === 'overview' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#151311]">
-                    ZAVRA Store Control Dashboard
-                  </h1>
-                  <p className="text-xs sm:text-sm text-[#6E655B]">
-                    Complete A-to-Z management for www.zavra.in — products, unlimited categories, couriers, Razorpay/global gateways, GST, coupons, and ads.
-                  </p>
-                </div>
-                <div className="text-xs font-mono tabular-nums text-[#6E655B]">
-                  {settingsForm.storeName} · {user ? `Cloud Sync (${user.email})` : 'Preview Mode'}
-                </div>
-              </div>
-
-              {/* Flat Single-Elevation Summary Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 border border-[#E5DEC9] bg-[#FFFFFF] divide-y sm:divide-y-0 sm:divide-x divide-[#E5DEC9]">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('retail')}
-                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
-                >
-                  <p className="text-[11px] uppercase tracking-[0.16em] text-[#6E655B] font-semibold">
-                    Products &amp; Categories
-                  </p>
-                  <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#151311]">
-                    {summary.retailCount + summary.wholesaleCount}
-                  </p>
-                  <p className="mt-1 text-xs text-[#6E655B] font-mono tabular-nums">
-                    <span className="text-[#16A34A]">{summary.activeRetailCount} shown</span> ·{' '}
-                    {summary.categoryGroupCount} cats · {summary.subCategoryCount} subcats
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('logistics')}
-                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
-                >
-                  <p className="text-[11px] uppercase tracking-[0.16em] text-[#6E655B] font-semibold">
-                    Delivery &amp; Gateways
-                  </p>
-                  <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#151311]">
-                    {deliveryPartners.filter((d) => d.active).length} / {paymentGateways.filter((g) => g.active).length}
-                  </p>
-                  <p className="mt-1 text-xs text-[#6E655B] font-mono tabular-nums">
-                    India &amp; Global · Razorpay &amp; Stripe
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('gst')}
-                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
-                >
-                  <p className="text-[11px] uppercase tracking-[0.16em] text-[#6E655B] font-semibold">
-                    GST &amp; Settled Payouts
-                  </p>
-                  <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#151311]">
-                    {formatPrice(gstStats.netSettledInr, currency)}
-                  </p>
-                  <p className="mt-1 text-xs text-[#6E655B] font-mono tabular-nums">
-                    GST {formatPrice(gstStats.totalGstInr, currency)} ·{' '}
-                    <span className="text-[#D97706]">
-                      {formatPrice(gstStats.pendingSettlementInr, currency)} pending
-                    </span>
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('ads')}
-                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
-                >
-                  <p className="text-[11px] uppercase tracking-[0.16em] text-[#6E655B] font-semibold">
-                    IG / FB / Google Ads
-                  </p>
-                  <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#B08B45]">
-                    {adStats.blendedRoas}× ROAS
-                  </p>
-                  <p className="mt-1 text-xs text-[#6E655B] font-mono tabular-nums">
-                    Spend {formatPrice(adStats.totalSpendInr, currency)} · {adStats.totalConversions} conv
-                  </p>
-                </button>
-              </div>
-
-              {/* Quick Module Launchers */}
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-5 space-y-4">
-                <h2 className="font-serif text-xl font-medium text-[#151311]">
-                  A-to-Z Control Center
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {[
-                    {
-                      tab: 'retail' as AdminSectionTab,
-                      title: 'Products Listing A–Z',
-                      desc: 'Show/hide toggle, edit, photo upload, fixed-price lock, GST %, HSN, descriptions, and CSV bulk upload.',
-                    },
-                    {
-                      tab: 'catalogue' as AdminSectionTab,
-                      title: 'Unlimited Categories & Catalogue',
-                      desc: 'Create unlimited main categories, upload subcategories with photos, and edit homepage catalogue tiles.',
-                    },
-                    {
-                      tab: 'sales' as AdminSectionTab,
-                      title: 'Sales Report Line Page',
-                      desc: 'Interactive revenue line graph across 7D/30D/90D/12M, India vs International split, and CSV export.',
-                    },
-                    {
-                      tab: 'logistics' as AdminSectionTab,
-                      title: 'Delivery Partners & Razorpay',
-                      desc: 'Manage India (Delhivery, Blue Dart) & Global (DHL, FedEx) couriers plus Razorpay, Stripe, PayPal & COD.',
-                    },
-                    {
-                      tab: 'banners' as AdminSectionTab,
-                      title: 'Coupons, Banners & Links',
-                      desc: 'Create promo codes, edit 10 hero banners, top announcement ribbon, and campaign redirect links.',
-                    },
-                    {
-                      tab: 'gst' as AdminSectionTab,
-                      title: 'GST Report & Settlement',
-                      desc: 'Track CGST/SGST/IGST slabs, HSN breakdown, UTR payout reconciliation, and export GSTR-1 CSV.',
-                    },
-                    {
-                      tab: 'ads' as AdminSectionTab,
-                      title: 'Instagram, Facebook & Google Ads',
-                      desc: 'Manage Meta Pixel, Instagram Shopping XML feeds, Google Ads conversions, budgets, and ROAS.',
-                    },
-                    {
-                      tab: 'wholesale' as AdminSectionTab,
-                      title: 'Wholesale B2B Inventory',
-                      desc: 'Control bulk rates, MOQ minimums, lead times, and active visibility across 36 wholesale groups.',
-                    },
-                    {
-                      tab: 'orders' as AdminSectionTab,
-                      title: 'Orders & Site Settings',
-                      desc: 'Review client orders, update fulfilment status, confirm via WhatsApp, and configure global store rules.',
-                    },
-                  ].map((mod) => (
-                    <button
-                      key={mod.tab}
-                      type="button"
-                      onClick={() => setActiveTab(mod.tab)}
-                      className="p-4 border border-[#E5DEC9] hover:border-[#151311] text-left bg-[#FAF8F4]/60 hover:bg-[#FAF8F4] transition-colors"
-                    >
-                      <p className="text-sm font-semibold text-[#151311]">{mod.title}</p>
-                      <p className="mt-1 text-xs text-[#6E655B] leading-relaxed">{mod.desc}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Low Stock Watchlist */}
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9]">
-                <div className="px-5 py-4 border-b border-[#E5DEC9] flex items-center justify-between">
-                  <div>
-                    <h2 className="font-serif text-xl font-medium text-[#151311]">
-                      Low Stock Watchlist
-                    </h2>
-                    <p className="text-xs text-[#6E655B]">
-                      Products with 5 or fewer units remaining in stock.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRetailStockFilter('low');
-                      setActiveTab('retail');
-                    }}
-                    className="text-xs font-semibold uppercase tracking-wider text-[#B08B45] hover:underline"
-                  >
-                    Open Products Table
-                  </button>
-                </div>
-
-                {lowStockProducts.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-[#6E655B]">
-                    All retail products have healthy inventory (&gt; 5 units).
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-[#E5DEC9] bg-[#FAF8F4] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                          <th className="py-2.5 px-4 font-semibold">Product</th>
-                          <th className="py-2.5 px-4 font-semibold">Category</th>
-                          <th className="py-2.5 px-4 font-semibold text-right">Price</th>
-                          <th className="py-2.5 px-4 font-semibold text-right">Stock</th>
-                          <th className="py-2.5 px-4 font-semibold text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5DEC9]">
-                        {lowStockProducts.map((p) => (
-                          <tr key={p.id} className="hover:bg-[#FAF8F4]">
-                            <td className="py-2.5 px-4 font-medium text-[#151311]">{p.n}</td>
-                            <td className="py-2.5 px-4 text-[#6E655B]">
-                              {p.c} · {p.s}
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                              {formatPrice(p.p, currency)}
-                            </td>
-                            <td
-                              className={`py-2.5 px-4 text-right font-mono tabular-nums font-semibold ${
-                                (p.st ?? 0) <= 0 ? 'text-[#DC2626]' : 'text-[#D97706]'
-                              }`}
-                            >
-                              {p.st ?? 0}
-                            </td>
-                            <td className="py-2.5 px-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => openEditRetailModal(p)}
-                                className="px-2.5 py-1 border border-[#E5DEC9] hover:border-[#151311] text-[11px] font-medium"
-                              >
-                                Restock
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
+            <AdminDashboardOverview
+              products={products}
+              wholesaleProducts={wholesaleProducts}
+              categories={categories}
+              orders={orders}
+              activityLog={activityLog}
+              currency={currency}
+              onNavigateTab={selectTab}
+              onInspectProduct={(p) => setInspectingProduct(p)}
+              onInspectOrder={(orderId) => {
+                setExpandedOrderId(orderId);
+                selectTab('orders');
+              }}
+            />
           )}
 
-          {/* TAB 2: RETAIL PRODUCTS A-Z CONTROL */}
           {activeTab === 'retail' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#151311]">
-                    Products Listing A–Z Control ({filteredRetailProducts.length})
-                  </h1>
-                  <p className="text-xs text-[#6E655B]">
-                    Show/hide items, edit descriptions, lock fixed pricing, assign GST/HSN slabs, upload photos, or bulk import CSV.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRetailBulkModalOpen(true)}
-                    className="h-9 px-3.5 border border-[#151311] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Bulk CSV Upload</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openNewRetailModal}
-                    className="h-9 px-3.5 bg-[#151311] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Upload Product</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Filters */}
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-3 grid grid-cols-1 md:grid-cols-12 gap-3">
-                <div className="md:col-span-5 relative">
-                  <Search className="w-4 h-4 text-[#6E655B] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    value={retailSearch}
-                    onChange={(e) => setRetailSearch(e.target.value)}
-                    placeholder="Search product by name, SKU, subcategory, or description..."
-                    aria-label="Search retail products"
-                    className="w-full h-9 pl-9 pr-3 border border-[#E5DEC9] text-xs focus:outline-none focus:border-[#B08B45]"
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <select
-                    aria-label="Filter retail department"
-                    value={retailDeptFilter}
-                    onChange={(e) => setRetailDeptFilter(e.target.value)}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] text-xs bg-[#FFFFFF]"
-                  >
-                    <option value="all">All Categories ({categories.length})</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.n}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="md:col-span-2">
-                  <select
-                    aria-label="Filter stock status"
-                    value={retailStockFilter}
-                    onChange={(e) => setRetailStockFilter(e.target.value)}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] text-xs bg-[#FFFFFF]"
-                  >
-                    <option value="all">All Stock</option>
-                    <option value="in">Healthy (&gt; 5)</option>
-                    <option value="low">Low (1–5)</option>
-                    <option value="out">Out (0)</option>
-                  </select>
-                </div>
-                <div className="md:col-span-2">
-                  <select
-                    aria-label="Filter product visibility"
-                    value={retailVisibilityFilter}
-                    onChange={(e) => setRetailVisibilityFilter(e.target.value)}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] text-xs bg-[#FFFFFF]"
-                  >
-                    <option value="all">All Visibility</option>
-                    <option value="active">Shown (Active)</option>
-                    <option value="hidden">Hidden</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Retail Table */}
-              {filteredRetailProducts.length === 0 ? (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-12 text-center space-y-3">
-                  <p className="font-serif text-xl text-[#151311]">No Matching Products</p>
-                  <p className="text-xs text-[#6E655B]">
-                    Adjust your search filters or upload a new product to www.zavra.in.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={openNewRetailModal}
-                    className="px-4 py-2 bg-[#151311] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider"
-                  >
-                    Add Product
-                  </button>
-                </div>
-              ) : (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9]">
-                  {/* Mobile Card Rows */}
-                  <div className="md:hidden divide-y divide-[#E5DEC9]">
-                    {filteredRetailProducts.map((p) => {
-                      const isActive = !p.status || p.status === 'Active';
-                      return (
-                        <div key={`mob-${p.id}`} className="p-3.5 flex gap-3 items-start">
-                          <img
-                            src={getProductPreviewImage(p)}
-                            alt={p.n}
-                            className="w-12 h-16 object-cover object-top bg-[#F4EFE6] border border-[#E5DEC9] shrink-0"
-                          />
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <p className="font-medium text-xs text-[#151311] truncate">{p.n}</p>
-                            <p className="text-[11px] text-[#6E655B] font-mono truncate">
-                              {p.c} · {p.s} · {p.fixedPrice ? 'Fixed Price' : 'Promo Eligible'}
-                            </p>
-                            <div className="flex items-center justify-between pt-1">
-                              <div className="font-mono tabular-nums text-xs">
-                                <span className="font-semibold text-[#151311]">
-                                  {formatPrice(p.p, 'INR')}
-                                </span>{' '}
-                                <span className="text-[11px] text-[#6E655B]">· {p.st ?? 0} qty</span>
-                              </div>
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  aria-label={`Toggle visibility for ${p.n}`}
-                                  onClick={() => handleToggleProductVisibility(p)}
-                                  className={`px-2 py-0.5 border text-[10px] font-medium ${
-                                    isActive
-                                      ? 'border-[#16A34A]/40 text-[#16A34A]'
-                                      : 'border-[#E5DEC9] text-[#6E655B]'
-                                  }`}
-                                >
-                                  {isActive ? 'Shown' : 'Hidden'}
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Edit mobile ${p.n}`}
-                                  onClick={() => openEditRetailModal(p)}
-                                  className="px-2.5 py-1 border border-[#E5DEC9] text-[11px] font-medium"
-                                >
-                                  Edit
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Desktop Dense Data Table */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-[#E5DEC9] bg-[#FAF8F4] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                          <th className="py-2.5 px-3 font-semibold">Item &amp; Description</th>
-                          <th className="py-2.5 px-3 font-semibold">Category</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Price / Pricing</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">MRP</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Stock</th>
-                          <th className="py-2.5 px-3 font-semibold">Show / Hide</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5DEC9]">
-                        {filteredRetailProducts.map((p) => {
-                          const off = discountPercent(p);
-                          const isActive = !p.status || p.status === 'Active';
-                          return (
-                            <tr key={p.id} className="hover:bg-[#FAF8F4]">
-                              <td className="py-2 px-3">
-                                <div className="flex items-center gap-3 min-w-[230px]">
-                                  <img
-                                    src={getProductPreviewImage(p)}
-                                    alt={p.n}
-                                    className="w-10 h-12 object-cover object-top bg-[#F4EFE6] border border-[#E5DEC9] shrink-0"
-                                  />
-                                  <div className="min-w-0">
-                                    <p className="font-medium text-[#151311] truncate max-w-[260px]">
-                                      {p.n}
-                                    </p>
-                                    <p className="text-[11px] text-[#6E655B] font-mono truncate max-w-[260px]">
-                                      {p.sku} · GST {p.gstRate ?? 5}% · {p.desc ? p.desc : 'No description'}
-                                    </p>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="py-2 px-3 whitespace-nowrap text-[#6E655B]">
-                                {p.c} · {p.s}
-                              </td>
-                              <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-[#151311] whitespace-nowrap">
-                                {formatPrice(p.p, 'INR')}
-                                <span className="block text-[10px] font-normal">
-                                  {p.fixedPrice ? (
-                                    <span className="text-[#B08B45]">Fixed Price</span>
-                                  ) : off > 0 ? (
-                                    <span className="text-[#16A34A]">{off}% off</span>
-                                  ) : (
-                                    <span className="text-[#6E655B]">Standard</span>
-                                  )}
-                                </span>
-                              </td>
-                              <td className="py-2 px-3 text-right font-mono tabular-nums text-[#6E655B] whitespace-nowrap">
-                                {formatPrice(p.m, 'INR')}
-                              </td>
-                              <td
-                                className={`py-2 px-3 text-right font-mono tabular-nums font-semibold ${
-                                  (p.st ?? 0) <= 0
-                                    ? 'text-[#DC2626]'
-                                    : (p.st ?? 0) <= 5
-                                      ? 'text-[#D97706]'
-                                      : 'text-[#16A34A]'
-                                }`}
-                              >
-                                {p.st ?? 0}
-                              </td>
-                              <td className="py-2 px-3 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  aria-label={`Toggle visibility for ${p.n}`}
-                                  onClick={() => handleToggleProductVisibility(p)}
-                                  className={`px-2.5 py-0.5 border text-[11px] font-medium ${
-                                    isActive
-                                      ? 'border-[#16A34A]/40 text-[#16A34A] bg-emerald-50/40'
-                                      : 'border-[#E5DEC9] text-[#6E655B] bg-[#FAF8F4]'
-                                  }`}
-                                >
-                                  {isActive ? 'Shown' : 'Hidden'}
-                                </button>
-                              </td>
-                              <td className="py-2 px-3 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    aria-label={`Edit ${p.n}`}
-                                    onClick={() => openEditRetailModal(p)}
-                                    className="px-2.5 py-1 border border-[#E5DEC9] hover:border-[#151311] inline-flex items-center gap-1"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                    <span>Edit</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete ${p.n}`}
-                                    onClick={() => void handleDeleteRetailProduct(p)}
-                                    className="p-1.5 border border-[#E5DEC9] text-[#6E655B] hover:text-[#DC2626] hover:border-[#DC2626]"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
+            <ProductsDepartmentView
+              title="Products Management"
+              subtitle="Full A–Z retail catalogue synced live to www.zavra.in"
+              deptScope="all"
+              selectedDeptFilter={retailDeptFilter}
+              allProducts={products}
+              categories={categories}
+              currency={currency}
+              searchQuery={retailSearch}
+              stockFilter={retailStockFilter}
+              visibilityFilter={retailVisibilityFilter}
+              onChangeSearch={setRetailSearch}
+              onChangeDeptFilter={setRetailDeptFilter}
+              onChangeStockFilter={setRetailStockFilter}
+              onChangeVisibilityFilter={setRetailVisibilityFilter}
+              onResetFilters={() => {
+                setRetailSearch('');
+                setRetailDeptFilter('all');
+                setRetailStockFilter('all');
+                setRetailVisibilityFilter('all');
+              }}
+              onOpenNewProduct={(dept) => openNewRetailModal(dept)}
+              onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
+              onInspectProduct={(p) => setInspectingProduct(p)}
+              onEditProduct={openEditRetailModal}
+              onDeleteProduct={(p) => void handleDeleteRetailProduct(p)}
+              onToggleVisibility={(p) => void handleToggleProductVisibility(p)}
+            />
           )}
 
-          {/* TAB 3: WHOLESALE PRODUCTS */}
+          {activeTab === 'women-section' && (
+            <ProductsDepartmentView
+              title="Women's Collection"
+              subtitle="Sarees, Kurtis, Lehengas, Ethnic & Luxury Couture"
+              deptScope="women"
+              allProducts={products}
+              categories={categories}
+              currency={currency}
+              searchQuery={retailSearch}
+              stockFilter={retailStockFilter}
+              visibilityFilter={retailVisibilityFilter}
+              onChangeSearch={setRetailSearch}
+              onChangeStockFilter={setRetailStockFilter}
+              onChangeVisibilityFilter={setRetailVisibilityFilter}
+              onResetFilters={() => {
+                setRetailSearch('');
+                setRetailStockFilter('all');
+                setRetailVisibilityFilter('all');
+              }}
+              onOpenNewProduct={() => openNewRetailModal('women')}
+              onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
+              onInspectProduct={(p) => setInspectingProduct(p)}
+              onEditProduct={openEditRetailModal}
+              onDeleteProduct={(p) => void handleDeleteRetailProduct(p)}
+              onToggleVisibility={(p) => void handleToggleProductVisibility(p)}
+            />
+          )}
+
+          {activeTab === 'men-section' && (
+            <ProductsDepartmentView
+              title="Men's Collection"
+              subtitle="Kurtas, Bandhgalas, Linen Shirts, Footwear & Accessories"
+              deptScope="men"
+              allProducts={products}
+              categories={categories}
+              currency={currency}
+              searchQuery={retailSearch}
+              stockFilter={retailStockFilter}
+              visibilityFilter={retailVisibilityFilter}
+              onChangeSearch={setRetailSearch}
+              onChangeStockFilter={setRetailStockFilter}
+              onChangeVisibilityFilter={setRetailVisibilityFilter}
+              onResetFilters={() => {
+                setRetailSearch('');
+                setRetailStockFilter('all');
+                setRetailVisibilityFilter('all');
+              }}
+              onOpenNewProduct={() => openNewRetailModal('men')}
+              onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
+              onInspectProduct={(p) => setInspectingProduct(p)}
+              onEditProduct={openEditRetailModal}
+              onDeleteProduct={(p) => void handleDeleteRetailProduct(p)}
+              onToggleVisibility={(p) => void handleToggleProductVisibility(p)}
+            />
+          )}
+
+          {activeTab === 'kids-section' && (
+            <ProductsDepartmentView
+              title="Baby & Kids Section"
+              subtitle="Frocks, Ethnic Sets, Rompers, Toys & Winter Sets"
+              deptScope="kids"
+              allProducts={products}
+              categories={categories}
+              currency={currency}
+              searchQuery={retailSearch}
+              stockFilter={retailStockFilter}
+              visibilityFilter={retailVisibilityFilter}
+              onChangeSearch={setRetailSearch}
+              onChangeStockFilter={setRetailStockFilter}
+              onChangeVisibilityFilter={setRetailVisibilityFilter}
+              onResetFilters={() => {
+                setRetailSearch('');
+                setRetailStockFilter('all');
+                setRetailVisibilityFilter('all');
+              }}
+              onOpenNewProduct={() => openNewRetailModal('kids')}
+              onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
+              onInspectProduct={(p) => setInspectingProduct(p)}
+              onEditProduct={openEditRetailModal}
+              onDeleteProduct={(p) => void handleDeleteRetailProduct(p)}
+              onToggleVisibility={(p) => void handleToggleProductVisibility(p)}
+            />
+          )}
+
+          {activeTab === 'kitchen-section' && (
+            <ProductsDepartmentView
+              title="Kitchen Equipment & Home Decor"
+              subtitle="Cookware, Appliances, Dinnerware, Viral Gadgets & Home Decor"
+              deptScope="kitchen"
+              allProducts={products}
+              categories={categories}
+              currency={currency}
+              searchQuery={retailSearch}
+              stockFilter={retailStockFilter}
+              visibilityFilter={retailVisibilityFilter}
+              onChangeSearch={setRetailSearch}
+              onChangeStockFilter={setRetailStockFilter}
+              onChangeVisibilityFilter={setRetailVisibilityFilter}
+              onResetFilters={() => {
+                setRetailSearch('');
+                setRetailStockFilter('all');
+                setRetailVisibilityFilter('all');
+              }}
+              onOpenNewProduct={() => openNewRetailModal('kitchen')}
+              onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
+              onInspectProduct={(p) => setInspectingProduct(p)}
+              onEditProduct={openEditRetailModal}
+              onDeleteProduct={(p) => void handleDeleteRetailProduct(p)}
+              onToggleVisibility={(p) => void handleToggleProductVisibility(p)}
+            />
+          )}
+
+          {activeTab === 'inventory' && (
+            <InventoryStockView
+              products={products}
+              currency={currency}
+              onQuickUpdateStock={(id, next) => void handleQuickUpdateStock(id, next)}
+              onToast={onToast}
+            />
+          )}
+
           {activeTab === 'wholesale' && (
-            <div className="space-y-4">
-              <div>
-                <h1 className="font-serif text-2xl font-medium text-[#151311]">
-                  Wholesale Bulk Catalogue ({filteredWholesaleProducts.length})
-                </h1>
-                <p className="text-xs text-[#6E655B]">
-                  Control B2B rates, MOQ minimums, lead times, and active visibility across all 36 categories.
-                </p>
-              </div>
-
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-3 grid grid-cols-1 md:grid-cols-12 gap-3">
-                <div className="md:col-span-6 relative">
-                  <Search className="w-4 h-4 text-[#6E655B] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    value={wsSearch}
-                    onChange={(e) => setWsSearch(e.target.value)}
-                    placeholder="Search bulk lot by name, ID, category, or fabric..."
-                    aria-label="Search wholesale lots"
-                    className="w-full h-9 pl-9 pr-3 border border-[#E5DEC9] text-xs focus:outline-none focus:border-[#B08B45]"
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <select
-                    aria-label="Filter wholesale category"
-                    value={wsCatFilter}
-                    onChange={(e) => setWsCatFilter(e.target.value)}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] text-xs bg-[#FFFFFF]"
-                  >
-                    <option value="all">All 36 Wholesale Categories</option>
-                    {WHOLESALE_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.displayName || c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="md:col-span-3">
-                  <select
-                    aria-label="Filter wholesale status"
-                    value={wsStatusFilter}
-                    onChange={(e) => setWsStatusFilter(e.target.value)}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] text-xs bg-[#FFFFFF]"
-                  >
-                    <option value="all">All Lots</option>
-                    <option value="active">Active Only</option>
-                    <option value="paused">Paused Only</option>
-                  </select>
-                </div>
-              </div>
-
-              {filteredWholesaleProducts.length === 0 ? (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-12 text-center space-y-3">
-                  <p className="font-serif text-xl text-[#151311]">No Matching Wholesale Lots</p>
-                  <button
-                    type="button"
-                    onClick={openNewWholesaleModal}
-                    className="px-4 py-2 bg-[#151311] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider"
-                  >
-                    Add Wholesale Lot
-                  </button>
-                </div>
-              ) : (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9] overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-[#E5DEC9] bg-[#FAF8F4] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                        <th className="py-2.5 px-3 font-semibold">Bulk Lot</th>
-                        <th className="py-2.5 px-3 font-semibold">Category</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Rate</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">MOQ</th>
-                        <th className="py-2.5 px-3 font-semibold">Lead Time</th>
-                        <th className="py-2.5 px-3 font-semibold">Visibility</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5DEC9]">
-                      {filteredWholesaleProducts.map((w) => {
-                        const catMeta = WHOLESALE_CATEGORIES.find((c) => c.id === w.cat);
-                        const active = w.on !== false;
-                        return (
-                          <tr key={w.id} className="hover:bg-[#FAF8F4]">
-                            <td className="py-2 px-3">
-                              <div className="flex items-center gap-3 min-w-[220px]">
-                                <img
-                                  src={getWholesalePreviewImage(w)}
-                                  alt={w.name}
-                                  className="w-10 h-12 object-cover object-top bg-[#F4EFE6] border border-[#E5DEC9] shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <p className="font-medium text-[#151311] truncate max-w-[250px]">
-                                    {w.name}
-                                  </p>
-                                  <p className="text-[11px] text-[#6E655B] font-mono">
-                                    {w.id} · {w.fabric || 'Atelier Lot'}
-                                  </p>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-2 px-3 whitespace-nowrap text-[#6E655B]">
-                              {catMeta?.displayName || catMeta?.name || w.cat}
-                              {w.sub ? ` · ${w.sub}` : ''}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
-                              {formatPrice(w.price, 'INR')} / {w.unit || 'pc'}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono tabular-nums">
-                              {w.moq}
-                            </td>
-                            <td className="py-2 px-3 whitespace-nowrap text-[#6E655B]">
-                              {w.lead || '3-5 Days'}
-                            </td>
-                            <td className="py-2 px-3 whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleWholesaleActive(w)}
-                                className={`px-2 py-0.5 border text-[11px] font-medium ${
-                                  active
-                                    ? 'border-[#16A34A]/40 text-[#16A34A] bg-emerald-50/50'
-                                    : 'border-[#E5DEC9] text-[#6E655B] bg-[#FAF8F4]'
-                                }`}
-                              >
-                                {active ? 'Active' : 'Paused'}
-                              </button>
-                            </td>
-                            <td className="py-2 px-3 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  aria-label={`Edit ${w.name}`}
-                                  onClick={() => openEditWholesaleModal(w)}
-                                  className="px-2.5 py-1 border border-[#E5DEC9] hover:border-[#151311] inline-flex items-center gap-1"
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Delete ${w.name}`}
-                                  onClick={() => void handleDeleteWholesaleProduct(w)}
-                                  className="p-1.5 border border-[#E5DEC9] text-[#6E655B] hover:text-[#DC2626] hover:border-[#DC2626]"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <WholesaleManagementView
+              wholesaleProducts={wholesaleProducts}
+              currency={currency}
+              searchQuery={wsSearch}
+              catFilter={wsCatFilter}
+              statusFilter={wsStatusFilter}
+              onChangeSearch={setWsSearch}
+              onChangeCatFilter={setWsCatFilter}
+              onChangeStatusFilter={setWsStatusFilter}
+              onOpenNewWholesale={openNewWholesaleModal}
+              onEditWholesale={openEditWholesaleModal}
+              onToggleWholesale={(w) => void handleToggleWholesaleActive(w)}
+              onDeleteWholesale={(w) => void handleDeleteWholesaleProduct(w)}
+              onNavigateStorefrontWholesale={() => onNavigate('wholesale')}
+            />
           )}
 
-          {/* TAB 4: UNLIMITED CATEGORIES & CATALOGUE */}
           {activeTab === 'catalogue' && (
             <CategoriesCatalogueView
               categories={categories}
+              products={products}
               homeSections={homeSections}
               wholesaleCatImages={wholesaleCatImages}
               selectedHomeSectionId={selectedHomeSectionId}
@@ -2206,71 +2178,127 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               onBulkAddSubCategories={handleBulkAddSubCategories}
               onRemoveSubCategory={handleRemoveSubCategory}
               onOpenTileEditor={openTileEditor}
-              onDeleteHomeTile={(secId, idx) => void handleDeleteHomeTile(secId, idx)}
+              onDeleteHomeTile={(secId, tileIdx) => void handleDeleteHomeTile(secId, tileIdx)}
               onOpenWsCatEditor={(catId, displayName, cover) => {
                 setWsCatEditId(catId);
-                setWsCatEditForm({ displayName, img: cover, link: '' });
+                setWsCatEditForm({ displayName, img: cover, link: `#wc-${catId}` });
               }}
-              onCompressImage={(file) => compressImageFile(file)}
+              onCompressImage={compressImageFile}
               onNavigate={onNavigate}
               onToast={onToast}
             />
           )}
 
-          {/* TAB 5: SALES REPORT LINE PAGE */}
-          {activeTab === 'sales' && (
-            <SalesReportView
+          {activeTab === 'orders' && (
+            <OrdersManagementView
               orders={orders}
-              products={products}
+              ordersLoading={ordersLoading}
+              orderStatusFilter={orderStatusFilter}
+              orderSearch={orderSearch}
+              expandedOrderId={expandedOrderId}
               currency={currency}
+              orderStatuses={ORDER_STATUSES}
+              onChangeStatusFilter={setOrderStatusFilter}
+              onChangeSearch={setOrderSearch}
+              onSelectOrder={setExpandedOrderId}
+              onRefreshOrders={() => void loadOrders()}
+              onUpdateOrderStatus={(id, st) => void handleOrderStatusChange(id, st)}
+            />
+          )}
+
+          {activeTab === 'customers' && (
+            <CustomersView
+              orders={orders}
+              blockedCustomers={blockedCustomers}
+              currency={currency}
+              onToggleBlockCustomer={handleToggleBlockCustomer}
+              onNavigateTab={selectTab}
               onToast={onToast}
             />
           )}
 
-          {/* TAB 6: DELIVERY PARTNERS & PAYMENT GATEWAYS */}
+          {activeTab === 'returns' && (
+            <ReturnsRefundsView
+              returns={returns}
+              currency={currency}
+              onUpdateReturnStatus={handleUpdateReturnStatus}
+            />
+          )}
+
+          {activeTab === 'support' && (
+            <SupportTicketsView
+              tickets={supportTickets}
+              onReplyTicket={handleReplyTicket}
+              onUpdateTicketStatus={handleUpdateTicketStatus}
+            />
+          )}
+
+          {activeTab === 'notifications' && (
+            <NotificationsActivityView
+              activityLog={activityLog}
+              onMarkAllRead={() => {
+                setActivityLog((prev) => prev.map((a) => ({ ...a, read: true })));
+                onToast('Marked all notifications read');
+              }}
+              onToast={onToast}
+            />
+          )}
+
+          {activeTab === 'sales' && (
+            <SalesReportView orders={orders} products={products} currency={currency} onToast={onToast} />
+          )}
+
           {activeTab === 'logistics' && (
             <DeliveryPaymentView
               deliveryPartners={deliveryPartners}
               paymentGateways={paymentGateways}
+              siteConfig={settingsForm}
               onUpdateDeliveryPartners={setDeliveryPartners}
               onUpdatePaymentGateways={setPaymentGateways}
+              onUpdateSiteConfig={(updater) => {
+                onUpdateSiteConfig(updater);
+                setSettingsForm(updater);
+              }}
               onToast={onToast}
             />
           )}
 
-          {/* TAB 7: COUPONS, BANNERS & LINK CONTROL */}
           {activeTab === 'banners' && (
             <CouponsBannersLinksView
               coupons={coupons}
               marketingLinks={marketingLinks}
               heroSlides={heroSlides}
               wholesaleBanners={wholesaleBanners}
-              siteConfig={siteConfig}
+              siteConfig={settingsForm}
               onUpdateCoupons={setCoupons}
               onUpdateMarketingLinks={setMarketingLinks}
-              onUpdateSiteConfig={onUpdateSiteConfig}
+              onUpdateSiteConfig={(updater) => {
+                onUpdateSiteConfig(updater);
+                setSettingsForm(updater);
+              }}
               onOpenSlideEditor={openSlideEditor}
-              onDeleteHeroSlide={(s, i) => void handleDeleteHeroSlide(s, i)}
+              onDeleteHeroSlide={(slide, idx) => void handleDeleteHeroSlide(slide, idx)}
               onOpenWsBannerEditor={openWsBannerEditor}
               onDeleteWsBanner={(id) => void handleDeleteWsBanner(id)}
               onToast={onToast}
             />
           )}
 
-          {/* TAB 8: GST REPORT & SETTLEMENT */}
           {activeTab === 'gst' && (
             <GstSettlementView
               settlements={gstSettlements}
               products={products}
-              siteConfig={siteConfig}
+              siteConfig={settingsForm}
               currency={currency}
               onUpdateSettlements={setGstSettlements}
-              onUpdateSiteConfig={onUpdateSiteConfig}
+              onUpdateSiteConfig={(updater) => {
+                onUpdateSiteConfig(updater);
+                setSettingsForm(updater);
+              }}
               onToast={onToast}
             />
           )}
 
-          {/* TAB 9: INSTAGRAM, FACEBOOK & GOOGLE AD MANAGER */}
           {activeTab === 'ads' && (
             <AdManagerView
               campaigns={adCampaigns}
@@ -2282,387 +2310,160 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             />
           )}
 
-          {/* TAB 10: ORDERS & FULFILMENT */}
-          {activeTab === 'orders' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="font-serif text-2xl font-medium text-[#151311]">
-                    Orders &amp; Fulfilment ({filteredOrders.length})
-                  </h1>
-                  <p className="text-xs text-[#6E655B]">
-                    Review customer orders synced to Firestore, inspect line items, and update delivery status.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void loadOrders()}
-                  className="h-9 px-3.5 border border-[#E5DEC9] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
-                  <span>Reload Orders</span>
-                </button>
-              </div>
-
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-3 grid grid-cols-1 md:grid-cols-12 gap-3">
-                <div className="md:col-span-8 relative">
-                  <Search className="w-4 h-4 text-[#6E655B] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    value={orderSearch}
-                    onChange={(e) => setOrderSearch(e.target.value)}
-                    placeholder="Search order ID, client name, phone, city..."
-                    aria-label="Search orders"
-                    className="w-full h-9 pl-9 pr-3 border border-[#E5DEC9] text-xs focus:outline-none focus:border-[#B08B45]"
-                  />
-                </div>
-                <div className="md:col-span-4">
-                  <select
-                    aria-label="Filter order status"
-                    value={orderStatusFilter}
-                    onChange={(e) => setOrderStatusFilter(e.target.value)}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] text-xs bg-[#FFFFFF]"
-                  >
-                    <option value="ALL">All Order Statuses</option>
-                    {ORDER_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {ordersLoading ? (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9] divide-y divide-[#E5DEC9]">
-                  {[1, 2, 3].map((row) => (
-                    <div key={row} className="p-4 flex items-center justify-between gap-4 animate-pulse">
-                      <div className="h-4 bg-[#E5DEC9] w-40" />
-                      <div className="h-4 bg-[#E5DEC9] w-32" />
-                      <div className="h-4 bg-[#E5DEC9] w-24" />
-                    </div>
-                  ))}
-                </div>
-              ) : filteredOrders.length === 0 ? (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-12 text-center space-y-2">
-                  <Package className="w-8 h-8 mx-auto text-[#B08B45]" />
-                  <p className="font-serif text-xl text-[#151311]">No Orders Found</p>
-                  <p className="text-xs text-[#6E655B]">
-                    {user
-                      ? 'Customer checkout orders submitted in Firebase will appear here.'
-                      : 'Sign in with your Firebase admin account to read private order records.'}
-                  </p>
-                </div>
-              ) : (
-                <div className="bg-[#FFFFFF] border border-[#E5DEC9] overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-[#E5DEC9] bg-[#FAF8F4] text-[#6E655B] uppercase tracking-wider text-[10px]">
-                        <th className="py-2.5 px-3 font-semibold">Order</th>
-                        <th className="py-2.5 px-3 font-semibold">Client</th>
-                        <th className="py-2.5 px-3 font-semibold">Items</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Total</th>
-                        <th className="py-2.5 px-3 font-semibold">Status</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Concierge</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5DEC9]">
-                      {filteredOrders.map((ord) => {
-                        const expanded = expandedOrderId === ord.id;
-                        return (
-                          <React.Fragment key={ord.id}>
-                            <tr className="hover:bg-[#FAF8F4]">
-                              <td className="py-2.5 px-3 font-mono tabular-nums">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedOrderId(expanded ? null : ord.id)
-                                  }
-                                  className="font-semibold text-[#151311] hover:text-[#B08B45]"
-                                >
-                                  #{ord.id}
-                                </button>
-                                <span className="block text-[10px] text-[#6E655B]">
-                                  {ord.ts ? new Date(ord.ts).toLocaleDateString('en-IN') : '—'}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <p className="font-medium text-[#151311]">{ord.name}</p>
-                                <p className="text-[11px] text-[#6E655B] font-mono">
-                                  {ord.phone} · {ord.city}, {ord.state}
-                                </p>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedOrderId(expanded ? null : ord.id)
-                                  }
-                                  className="underline text-[#151311]"
-                                >
-                                  {ord.items?.length || 0} item(s)
-                                </button>
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold">
-                                {formatPrice(ord.total || 0, 'INR')}
-                                <span className="block text-[10px] font-normal text-[#6E655B]">
-                                  {ord.pay}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <select
-                                  aria-label={`Status for order ${ord.id}`}
-                                  value={ord.status || 'Pending'}
-                                  onChange={(e) =>
-                                    void handleOrderStatusChange(ord.id, e.target.value)
-                                  }
-                                  className="h-8 px-2 border border-[#E5DEC9] bg-[#FFFFFF] text-xs font-medium"
-                                >
-                                  {ORDER_STATUSES.map((st) => (
-                                    <option key={st} value={st}>
-                                      {st}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-2.5 px-3 text-right">
-                                <a
-                                  href={buildWhatsAppUrl(
-                                    ord.phone || settingsForm.whatsapp,
-                                    `Hi ${ord.name}, update on your ZAVRA Order #${ord.id}: Current status is ${ord.status}.`,
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-2.5 py-1 border border-[#E5DEC9] hover:border-[#15803D] text-[#15803D] inline-flex items-center gap-1"
-                                >
-                                  <MessageCircle className="w-3 h-3" />
-                                  <span>WhatsApp</span>
-                                </a>
-                              </td>
-                            </tr>
-                            {expanded && (
-                              <tr className="bg-[#FAF8F4]">
-                                <td colSpan={6} className="p-4 border-t border-[#E5DEC9]">
-                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                                    <div>
-                                      <p className="font-semibold uppercase tracking-wider text-[10px] text-[#6E655B] mb-1">
-                                        Shipping Address
-                                      </p>
-                                      <p className="text-[#151311]">
-                                        {ord.addr}, {ord.city}, {ord.state} - {ord.pin}
-                                      </p>
-                                      {ord.email && (
-                                        <p className="text-[#6E655B] mt-0.5">{ord.email}</p>
-                                      )}
-                                    </div>
-                                    <div>
-                                      <p className="font-semibold uppercase tracking-wider text-[10px] text-[#6E655B] mb-1">
-                                        Ordered Items
-                                      </p>
-                                      <ul className="space-y-1">
-                                        {(ord.items || []).map((item, iIdx) => (
-                                          <li key={`${ord.id}-item-${iIdx}`} className="flex justify-between font-mono">
-                                            <span>
-                                              {item.n} ({item.sz}, {item.cl}) × {item.q}
-                                            </span>
-                                            <span>{formatPrice(item.p * item.q, 'INR')}</span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+          {activeTab === 'settings' && (
+            <WebsiteSettingsView
+              settingsForm={settingsForm}
+              phonesInput={phonesInput}
+              settingsSaving={settingsSaving}
+              onChangeForm={setSettingsForm}
+              onChangePhones={setPhonesInput}
+              onSaveSettings={(e) => void handleSaveSettings(e)}
+              onExportBackup={handleExportBackup}
+              onImportBackup={(file) => void handleImportBackup(file)}
+              onCompressLogo={(file) => compressImageFile(file, 420, 0.86)}
+            />
           )}
 
-          {/* TAB 11: SITE & STOREFRONT SETTINGS */}
-          {activeTab === 'settings' && (
-            <form onSubmit={handleSaveSettings} className="space-y-5 max-w-4xl">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="font-serif text-2xl font-medium text-[#151311]">
-                    Website &amp; Storefront Control Settings
-                  </h1>
-                  <p className="text-xs text-[#6E655B]">
-                    Configure global store identity for www.zavra.in, WhatsApp concierge, payment switches, and storefront modules.
-                  </p>
-                </div>
-                <button
-                  type="submit"
-                  disabled={settingsSaving}
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#D4B679]" />
-                  <span>{settingsSaving ? 'Saving...' : 'Save Settings'}</span>
-                </button>
-              </div>
-
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-5 space-y-4">
-                <h2 className="font-serif text-lg font-medium border-b border-[#E5DEC9] pb-2">
-                  Brand &amp; Contact Information
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                      Store Name
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.storeName}
-                      onChange={(e) =>
-                        setSettingsForm((f) => ({ ...f, storeName: e.target.value }))
-                      }
-                      className="w-full h-9 px-3 border border-[#E5DEC9]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                      Tagline
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.tagline}
-                      onChange={(e) =>
-                        setSettingsForm((f) => ({ ...f, tagline: e.target.value }))
-                      }
-                      className="w-full h-9 px-3 border border-[#E5DEC9]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                      Support Email
-                    </label>
-                    <input
-                      type="email"
-                      value={settingsForm.supportEmail}
-                      onChange={(e) =>
-                        setSettingsForm((f) => ({ ...f, supportEmail: e.target.value }))
-                      }
-                      className="w-full h-9 px-3 border border-[#E5DEC9]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                      Official WhatsApp Number (with country code)
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.whatsapp}
-                      onChange={(e) =>
-                        setSettingsForm((f) => ({ ...f, whatsapp: e.target.value }))
-                      }
-                      className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                      Contact Phones (comma separated)
-                    </label>
-                    <input
-                      type="text"
-                      value={phonesInput}
-                      onChange={(e) => setPhonesInput(e.target.value)}
-                      className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                      Atelier Address
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.address}
-                      onChange={(e) =>
-                        setSettingsForm((f) => ({ ...f, address: e.target.value }))
-                      }
-                      className="w-full h-9 px-3 border border-[#E5DEC9]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-5 space-y-4">
-                <h2 className="font-serif text-lg font-medium border-b border-[#E5DEC9] pb-2">
-                  Payment Methods &amp; Feature Controls
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                  {[
-                    ['codOn', 'Cash on Delivery (COD)'],
-                    ['upiOn', 'UPI Payments'],
-                    ['walletOn', 'Digital Wallets'],
-                    ['bankOn', 'Bank / International Wire'],
-                    ['returnsOn', '7-Day Returns & Exchange'],
-                    ['featShop', 'Enable Online Shopping'],
-                    ['featWish', 'Enable Client Wishlist'],
-                    ['featChat', 'Enable WhatsApp Concierge'],
-                    ['featGuest', 'Allow Guest Checkout'],
-                    ['featOffers', 'Show Special Offers Ribbon'],
-                    ['featNotif', 'Order Notification Alerts'],
-                  ].map(([key, label]) => {
-                    const k = key as keyof SiteConfig;
-                    const checked = Boolean(settingsForm[k]);
-                    return (
-                      <label
-                        key={key}
-                        className="flex items-center justify-between p-3 border border-[#E5DEC9] cursor-pointer hover:bg-[#FAF8F4]"
-                      >
-                        <span className="font-medium text-[#151311]">{label}</span>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setSettingsForm((f) => ({ ...f, [k]: e.target.checked }))
-                          }
-                          className="w-4 h-4 accent-[#151311]"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </form>
+          {activeTab === 'profile' && (
+            <AdminProfileView
+              user={user}
+              fromFirebase={fromFirebase}
+              onRefreshStore={handleRefreshAll}
+              onSignOut={() => {
+                if (user) void logoutUser();
+                setPreviewBypass(false);
+              }}
+              onNavigateStorefront={() => onNavigate('')}
+              onToast={onToast}
+            />
           )}
         </main>
       </div>
 
-      {/* MODAL: RETAIL PRODUCT EDITOR (A-Z CONTROL) */}
+      {/* DRAWER: PRODUCT QUICK VIEW */}
+      {inspectingProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inspect Product"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex justify-end"
+          onClick={() => setInspectingProduct(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white h-full overflow-y-auto p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h2 className="text-lg font-bold text-[#1F1638]">Product Details</h2>
+              <button
+                type="button"
+                aria-label="Close product inspector"
+                onClick={() => setInspectingProduct(null)}
+                className="p-1.5 rounded-lg hover:bg-[#F5F0FF]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={getProductPreviewImage(inspectingProduct)}
+              alt={inspectingProduct.n}
+              referrerPolicy="no-referrer"
+              className="w-full h-72 object-cover object-top rounded-2xl border border-[#EAE5FA]"
+            />
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#F5F0FF] text-[#5B21B6] text-[11px] font-semibold capitalize">
+                  {inspectingProduct.c} · {inspectingProduct.s}
+                </span>
+                <span className="font-mono text-xs text-[#6B5F86]">{inspectingProduct.sku}</span>
+              </div>
+              <h3 className="text-xl font-bold text-[#1F1638]">{inspectingProduct.n}</h3>
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-2xl font-bold text-[#5B21B6] tabular-nums">
+                  {formatPrice(inspectingProduct.p, currency)}
+                </span>
+                {inspectingProduct.m > inspectingProduct.p && (
+                  <span className="text-sm text-[#8E82A8] line-through tabular-nums">
+                    {formatPrice(inspectingProduct.m, currency)}
+                  </span>
+                )}
+                {discountPercent(inspectingProduct) > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-xs font-bold">
+                    {discountPercent(inspectingProduct)}% OFF
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#4E426B] leading-relaxed">
+                {inspectingProduct.desc || 'Luxury handcrafted piece from ZAVRA.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA]">
+                <p className="text-[#6B5F86]">Available Stock</p>
+                <p className="font-bold text-[#1F1638] text-sm">{inspectingProduct.st ?? 0} units</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA]">
+                <p className="text-[#6B5F86]">GST / HSN</p>
+                <p className="font-bold text-[#1F1638] text-sm">
+                  {inspectingProduct.gstRate ?? 5}% · {inspectingProduct.hsnCode || '6204'}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const p = inspectingProduct;
+                  setInspectingProduct(null);
+                  openEditRetailModal(p);
+                }}
+                className="h-10 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Product</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate(`p-${inspectingProduct.id}`)}
+                className="h-10 rounded-xl border border-[#E5DCFA] text-[#5B21B6] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>View on Store</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RETAIL PRODUCT EDITOR */}
       {retailEditorOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={retailEditingId ? 'Edit Retail Product' : 'Add Retail Product'}
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setRetailEditorOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
-              <h2 className="font-serif text-2xl font-medium text-[#151311]">
-                {retailEditingId ? 'Edit Product (A–Z Control)' : 'Upload New Product'}
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h2 className="text-xl font-bold text-[#1F1638]">
+                {retailEditingId ? 'Edit Retail Product' : 'Add New Retail Product'}
               </h2>
               <button
                 type="button"
                 aria-label="Close product editor"
                 onClick={() => setRetailEditorOpen(false)}
-                className="p-1.5 text-[#6E655B] hover:text-[#151311]"
+                className="p-1.5 rounded-lg text-[#6B5F86] hover:bg-[#F5F0FF]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {retailFormError && (
-              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {retailFormError}
               </div>
             )}
@@ -2670,233 +2471,220 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <form onSubmit={handleSaveRetailProduct} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label htmlFor="rf-name" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Product Name *
                   </label>
                   <input
-                    id="rf-name"
                     type="text"
                     required
                     value={retailForm.name}
                     onChange={(e) => setRetailForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="e.g. Royal Crimson Banarasi Silk Saree"
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    placeholder="e.g. Royal Kanjivaram Silk Saree"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="rf-grp" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Main Category *
                   </label>
                   <select
-                    id="rf-grp"
                     value={retailForm.grp}
                     onChange={(e) => {
                       const nextGrp = e.target.value;
-                      const firstSub = categories.find((c) => c.id === nextGrp)?.subs[0] || retailForm.cat;
-                      setRetailForm((f) => ({ ...f, grp: nextGrp, cat: firstSub }));
+                      const subs = categories.find((c) => c.id === nextGrp)?.subs || [];
+                      setRetailForm((f) => ({
+                        ...f,
+                        grp: nextGrp,
+                        cat: subs.includes(f.cat) ? f.cat : subs[0] || f.cat,
+                      }));
                     }}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.n}
+                    {categories.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.n}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label htmlFor="rf-cat" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Subcategory *
                   </label>
                   <input
-                    id="rf-cat"
                     type="text"
                     required
-                    list="retail-sub-options"
+                    list="zavra-subcat-options"
                     value={retailForm.cat}
                     onChange={(e) => setRetailForm((f) => ({ ...f, cat: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    placeholder="Sarees, Kurtis, Shirts..."
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
-                  <datalist id="retail-sub-options">
-                    {(categories.find((c) => c.id === retailForm.grp)?.subs || []).map((s) => (
+                  <datalist id="zavra-subcat-options">
+                    {(categories.find((g) => g.id === retailForm.grp)?.subs || []).map((s) => (
                       <option key={s} value={s} />
                     ))}
                   </datalist>
                 </div>
 
                 <div>
-                  <label htmlFor="rf-price" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Selling Price (₹) *
                   </label>
                   <input
-                    id="rf-price"
                     type="number"
                     required
                     min={1}
                     value={retailForm.price}
                     onChange={(e) => setRetailForm((f) => ({ ...f, price: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="rf-old" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    MRP (₹)
+                  <label className="block font-semibold text-[#4E426B] mb-1">
+                    MRP / Original Price (₹)
                   </label>
                   <input
-                    id="rf-old"
                     type="number"
-                    min={0}
+                    min={1}
                     disabled={retailForm.fixedPrice}
                     value={retailForm.fixedPrice ? retailForm.price : retailForm.old}
                     onChange={(e) => setRetailForm((f) => ({ ...f, old: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono disabled:bg-[#FAF8F4]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono disabled:opacity-50"
                   />
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="flex items-center gap-2 p-2.5 border border-[#E5DEC9] bg-[#FAF8F4] cursor-pointer">
+                <div className="sm:col-span-2 p-3 rounded-xl bg-[#F5F0FF] border border-[#DDD2FA] flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={retailForm.fixedPrice}
-                      onChange={(e) => setRetailForm((f) => ({ ...f, fixedPrice: e.target.checked }))}
-                      className="w-4 h-4 accent-[#151311]"
+                      onChange={(e) =>
+                        setRetailForm((f) => ({ ...f, fixedPrice: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#7C3AED]"
                     />
-                    <span className="font-medium text-[#151311]">
-                      Fixed Price Lock (Exclude from coupon &amp; percentage discounts)
+                    <span className="font-semibold text-[#1F1638]">
+                      Lock Fixed Price (No discount slash or coupon overrides)
                     </span>
                   </label>
+                  <div className="flex items-center gap-2">
+                    <label className="font-semibold text-[#4E426B]">GST %</label>
+                    <select
+                      aria-label="GST rate"
+                      value={retailForm.gstRate}
+                      onChange={(e) => setRetailForm((f) => ({ ...f, gstRate: e.target.value }))}
+                      className="h-8 px-2 rounded-lg border border-[#E5DCFA] bg-white font-mono"
+                    >
+                      <option value="0">0%</option>
+                      <option value="5">5%</option>
+                      <option value="12">12%</option>
+                      <option value="18">18%</option>
+                    </select>
+                    <label className="font-semibold text-[#4E426B]">HSN</label>
+                    <input
+                      type="text"
+                      value={retailForm.hsnCode}
+                      onChange={(e) => setRetailForm((f) => ({ ...f, hsnCode: e.target.value }))}
+                      className="w-20 h-8 px-2 rounded-lg border border-[#E5DCFA] bg-white font-mono"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label htmlFor="rf-gst" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    GST Tax Rate (%)
-                  </label>
-                  <select
-                    id="rf-gst"
-                    value={retailForm.gstRate}
-                    onChange={(e) => setRetailForm((f) => ({ ...f, gstRate: e.target.value }))}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF] font-mono"
-                  >
-                    <option value="0">0% (Exempt)</option>
-                    <option value="5">5% (Apparel / Sarees)</option>
-                    <option value="12">12% (Premium Couture)</option>
-                    <option value="18">18% (Kitchen / Accessories)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="rf-hsn" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    HSN Code
-                  </label>
-                  <input
-                    id="rf-hsn"
-                    type="text"
-                    value={retailForm.hsnCode}
-                    onChange={(e) => setRetailForm((f) => ({ ...f, hsnCode: e.target.value }))}
-                    placeholder="5007 / 6204 / 7323"
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="rf-stock" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Stock Quantity *
+                  <label className="block font-semibold text-[#4E426B] mb-1">
+                    Stock Units *
                   </label>
                   <input
-                    id="rf-stock"
                     type="number"
                     required
                     min={0}
                     value={retailForm.stock}
                     onChange={(e) => setRetailForm((f) => ({ ...f, stock: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="rf-sku" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    SKU Code
+                  <label className="block font-semibold text-[#4E426B] mb-1">
+                    SKU Code &amp; Visibility
                   </label>
-                  <input
-                    id="rf-sku"
-                    type="text"
-                    value={retailForm.sku}
-                    onChange={(e) => setRetailForm((f) => ({ ...f, sku: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
-                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={retailForm.sku}
+                      onChange={(e) => setRetailForm((f) => ({ ...f, sku: e.target.value }))}
+                      className="h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
+                    />
+                    <select
+                      value={retailForm.status}
+                      onChange={(e) => setRetailForm((f) => ({ ...f, status: e.target.value }))}
+                      className="h-10 px-2 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+                    >
+                      <option value="Active">Visible (Active)</option>
+                      <option value="Hidden">Hidden from Store</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div>
-                  <label htmlFor="rf-sizes" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Sizes (comma separated)
-                  </label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Sizes (CSV)</label>
                   <input
-                    id="rf-sizes"
                     type="text"
                     value={retailForm.sizes}
                     onChange={(e) => setRetailForm((f) => ({ ...f, sizes: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="rf-colors" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Colors (comma separated)
-                  </label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Colours (CSV)</label>
                   <input
-                    id="rf-colors"
                     type="text"
                     value={retailForm.colors}
                     onChange={(e) => setRetailForm((f) => ({ ...f, colors: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="rf-fabric" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Fabric / Material
-                  </label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Fabric / Material</label>
                   <input
-                    id="rf-fabric"
                     type="text"
                     value={retailForm.fabric}
                     onChange={(e) => setRetailForm((f) => ({ ...f, fabric: e.target.value }))}
-                    placeholder="e.g. Pure Katan Silk"
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    placeholder="Mulberry Silk, Linen, Steel..."
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="rf-status" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Storefront Visibility
-                  </label>
-                  <select
-                    id="rf-status"
-                    value={retailForm.status}
-                    onChange={(e) => setRetailForm((f) => ({ ...f, status: e.target.value }))}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF]"
-                  >
-                    <option value="Active">Show on Storefront (Active)</option>
-                    <option value="Hidden">Hide from Storefront</option>
-                  </select>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Occasion / Spec</label>
+                  <input
+                    type="text"
+                    value={retailForm.occ}
+                    onChange={(e) => setRetailForm((f) => ({ ...f, occ: e.target.value }))}
+                    placeholder="Festive, Bridal, Everyday"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+                  />
                 </div>
 
                 <div className="sm:col-span-2 space-y-2">
-                  <label className="block font-semibold uppercase tracking-wider text-[10px]">
-                    Product Image (Upload Photo or Paste URL)
+                  <label className="block font-semibold text-[#4E426B]">
+                    Primary Image (Upload Photo or Paste URL)
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
                       value={retailForm.img}
                       onChange={(e) => setRetailForm((f) => ({ ...f, img: e.target.value }))}
-                      placeholder="https://... or /assets/zavra/..."
-                      className="flex-1 min-w-[200px] h-9 px-3 border border-[#E5DEC9]"
+                      placeholder="/assets/zavra/... or https://..."
+                      className="flex-1 min-w-[200px] h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                     />
-                    <label className="h-9 px-3 border border-[#151311] bg-[#FAF8F4] hover:bg-[#E5DEC9]/40 inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                    <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1.5 cursor-pointer font-semibold">
                       <Upload className="w-3.5 h-3.5" />
                       <span>Upload Photo</span>
                       <input
@@ -2909,63 +2697,40 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           try {
                             const dataUrl = await compressImageFile(file);
                             setRetailForm((f) => ({ ...f, img: dataUrl }));
+                            onToast('Photo compressed & attached');
                           } catch {
-                            setRetailFormError('Failed to process selected image.');
+                            setRetailFormError('Could not read uploaded image.');
                           }
                         }}
                       />
                     </label>
                   </div>
-                  {retailForm.img && (
-                    <img
-                      src={withBase(retailForm.img)}
-                      alt="Retail preview"
-                      className="w-20 h-24 object-cover object-top border border-[#E5DEC9]"
-                    />
-                  )}
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label htmlFor="rf-extra-imgs" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Additional Gallery URLs (comma separated)
-                  </label>
-                  <input
-                    id="rf-extra-imgs"
-                    type="text"
-                    value={retailForm.extraImgs}
-                    onChange={(e) => setRetailForm((f) => ({ ...f, extraImgs: e.target.value }))}
-                    placeholder="Optional 2nd, 3rd image URLs"
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label htmlFor="rf-desc" className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Product Description
-                  </label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Description</label>
                   <textarea
-                    id="rf-desc"
                     rows={3}
                     value={retailForm.desc}
                     onChange={(e) => setRetailForm((f) => ({ ...f, desc: e.target.value }))}
                     placeholder="Craftsmanship, weave, fit, and styling details..."
-                    className="w-full p-2.5 border border-[#E5DEC9]"
+                    className="w-full p-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5DEC9]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#F0EBFC]">
                 <button
                   type="button"
                   onClick={() => setRetailEditorOpen(false)}
-                  className="h-9 px-4 border border-[#E5DEC9] text-[#6E655B]"
+                  className="h-10 px-4 rounded-xl border border-[#E5DCFA] text-[#6B5F86] font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={retailSaving}
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase tracking-wider"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
                 >
                   {retailSaving ? 'Saving...' : 'Save Product'}
                 </button>
@@ -2981,24 +2746,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Bulk Product CSV Upload"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setRetailBulkModalOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-xl w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-xl w-full p-6 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
-              <h2 className="font-serif text-xl font-medium">Bulk Product CSV Upload</h2>
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h2 className="text-lg font-bold text-[#1F1638]">Bulk Product CSV Upload</h2>
               <button type="button" aria-label="Close CSV upload" onClick={() => setRetailBulkModalOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-[#6E655B]">
-              Paste rows or import a `.csv` file. Format per line: <span className="font-mono text-[#151311]">Name, CategoryId, Subcategory, SellingPrice, MRP, Stock, Fixed(yes/no), GST%, Description</span>
+            <p className="text-[#6B5F86]">
+              Paste rows or import a `.csv` file. Format per line:{' '}
+              <span className="font-mono text-[#5B21B6]">
+                Name, CategoryId, Subcategory, SellingPrice, MRP, Stock, Fixed(yes/no), GST%, Description
+              </span>
             </p>
             <form onSubmit={handleBulkRetailUpload} className="space-y-3">
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#151311] bg-[#FAF8F4] cursor-pointer font-medium">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F5F0FF] text-[#5B21B6] cursor-pointer font-semibold">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Choose .CSV File</span>
                 <input
@@ -3018,13 +2786,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 value={retailBulkCsv}
                 onChange={(e) => setRetailBulkCsv(e.target.value)}
                 placeholder={'Emerald Kanjivaram Silk Saree, women, Sarees, 4999, 6999, 12, yes, 5, Handwoven pure mulberry silk\nIvory Linen Bandhgala, men, Shirts, 3299, 4499, 18, no, 12, Tailored breathable linen'}
-                className="w-full p-3 border border-[#E5DEC9] font-mono"
+                className="w-full p-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
               />
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setRetailBulkModalOpen(false)} className="h-9 px-4 border border-[#E5DEC9]">
+                <button type="button" onClick={() => setRetailBulkModalOpen(false)} className="h-9 px-4 rounded-xl border border-[#E5DCFA]">
                   Cancel
                 </button>
-                <button type="submit" className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase">
+                <button type="submit" className="h-9 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold">
                   Upload Products
                 </button>
               </div>
@@ -3039,29 +2807,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={wsEditingId ? 'Edit Wholesale Lot' : 'Add Wholesale Lot'}
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setWsEditorOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
-              <h2 className="font-serif text-2xl font-medium text-[#151311]">
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h2 className="text-xl font-bold text-[#1F1638]">
                 {wsEditingId ? 'Edit Wholesale Lot' : 'Add Wholesale Bulk Lot'}
               </h2>
               <button
                 type="button"
                 aria-label="Close wholesale editor"
                 onClick={() => setWsEditorOpen(false)}
-                className="p-1.5 text-[#6E655B] hover:text-[#151311]"
+                className="p-1.5 rounded-lg text-[#6B5F86] hover:bg-[#F5F0FF]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {wsFormError && (
-              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {wsFormError}
               </div>
             )}
@@ -3069,7 +2837,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <form onSubmit={handleSaveWholesaleProduct} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Bulk Lot Name *
                   </label>
                   <input
@@ -3078,18 +2846,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     value={wsForm.name}
                     onChange={(e) => setWsForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="e.g. Surat Katan Silk Saree 10-Piece Box"
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Wholesale Category *
                   </label>
                   <select
                     value={wsForm.cat}
                     onChange={(e) => setWsForm((f) => ({ ...f, cat: e.target.value }))}
-                    className="w-full h-9 px-2.5 border border-[#E5DEC9] bg-[#FFFFFF]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   >
                     {WHOLESALE_CATEGORIES.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -3100,19 +2868,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Subcategory Label
                   </label>
                   <input
                     type="text"
                     value={wsForm.sub}
                     onChange={(e) => setWsForm((f) => ({ ...f, sub: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Wholesale Rate (₹) *
                   </label>
                   <input
@@ -3121,19 +2889,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     min={1}
                     value={wsForm.price}
                     onChange={(e) => setWsForm((f) => ({ ...f, price: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Unit &amp; MOQ *
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <select
                       value={wsForm.unit}
                       onChange={(e) => setWsForm((f) => ({ ...f, unit: e.target.value }))}
-                      className="h-9 px-2 border border-[#E5DEC9] bg-[#FFFFFF]"
+                      className="h-10 px-2 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                     >
                       <option value="piece">per piece</option>
                       <option value="set">per set</option>
@@ -3147,37 +2915,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       value={wsForm.moq}
                       onChange={(e) => setWsForm((f) => ({ ...f, moq: e.target.value }))}
                       placeholder="MOQ"
-                      className="h-9 px-3 border border-[#E5DEC9] font-mono"
+                      className="h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Lead Time
-                  </label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Lead Time</label>
                   <input
                     type="text"
                     value={wsForm.lead}
                     onChange={(e) => setWsForm((f) => ({ ...f, lead: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
-                    Fabric / Quality
-                  </label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Fabric / Quality</label>
                   <input
                     type="text"
                     value={wsForm.fabric}
                     onChange={(e) => setWsForm((f) => ({ ...f, fabric: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
 
                 <div className="sm:col-span-2 space-y-2">
-                  <label className="block font-semibold uppercase tracking-wider text-[10px]">
+                  <label className="block font-semibold text-[#4E426B]">
                     Lot Image (Upload Photo or URL)
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3186,9 +2950,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       value={wsForm.img}
                       onChange={(e) => setWsForm((f) => ({ ...f, img: e.target.value }))}
                       placeholder="Optional custom photo URL"
-                      className="flex-1 min-w-[200px] h-9 px-3 border border-[#E5DEC9]"
+                      className="flex-1 min-w-[200px] h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                     />
-                    <label className="h-9 px-3 border border-[#151311] bg-[#FAF8F4] inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                    <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1.5 cursor-pointer font-semibold">
                       <Upload className="w-3.5 h-3.5" />
                       <span>Upload Photo</span>
                       <input
@@ -3216,37 +2980,37 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       type="checkbox"
                       checked={wsForm.on}
                       onChange={(e) => setWsForm((f) => ({ ...f, on: e.target.checked }))}
-                      className="w-4 h-4 accent-[#151311]"
+                      className="w-4 h-4 accent-[#7C3AED]"
                     />
-                    <span className="font-medium text-[#151311]">Active on Wholesale Portal</span>
+                    <span className="font-semibold text-[#1F1638]">Active on Wholesale Portal</span>
                   </label>
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold uppercase tracking-wider text-[10px] mb-1">
+                  <label className="block font-semibold text-[#4E426B] mb-1">
                     Bulk Specification / Notes
                   </label>
                   <textarea
                     rows={2}
                     value={wsForm.desc}
                     onChange={(e) => setWsForm((f) => ({ ...f, desc: e.target.value }))}
-                    className="w-full p-2.5 border border-[#E5DEC9]"
+                    className="w-full p-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5DEC9]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#F0EBFC]">
                 <button
                   type="button"
                   onClick={() => setWsEditorOpen(false)}
-                  className="h-9 px-4 border border-[#E5DEC9] text-[#6E655B]"
+                  className="h-10 px-4 rounded-xl border border-[#E5DCFA] text-[#6B5F86] font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={wsSaving}
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase tracking-wider"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
                 >
                   {wsSaving ? 'Saving...' : 'Save Wholesale Lot'}
                 </button>
@@ -3262,15 +3026,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Edit Hero Slide"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setSlideEditorOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-lg w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
-              <h2 className="font-serif text-xl font-medium">
+            <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-3">
+              <h2 className="text-lg font-bold text-[#1F1638]">
                 {slideEditIndex !== null ? 'Edit Hero Banner' : 'Add Hero Banner'}
               </h2>
               <button
@@ -3283,54 +3047,54 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
             <form onSubmit={handleSaveHeroSlide} className="space-y-3">
               <div>
-                <label className="block font-semibold uppercase text-[10px] mb-1">Title *</label>
+                <label className="block font-semibold text-[#4E426B] mb-1">Title *</label>
                 <input
                   type="text"
                   required
                   value={slideForm.title}
                   onChange={(e) => setSlideForm((f) => ({ ...f, title: e.target.value }))}
-                  className="w-full h-9 px-3 border border-[#E5DEC9]"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                 />
               </div>
               <div>
-                <label className="block font-semibold uppercase text-[10px] mb-1">Subtitle</label>
+                <label className="block font-semibold text-[#4E426B] mb-1">Subtitle</label>
                 <input
                   type="text"
                   value={slideForm.sub}
                   onChange={(e) => setSlideForm((f) => ({ ...f, sub: e.target.value }))}
-                  className="w-full h-9 px-3 border border-[#E5DEC9]"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Button Text</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Button Text</label>
                   <input
                     type="text"
                     value={slideForm.cta || ''}
                     onChange={(e) => setSlideForm((f) => ({ ...f, cta: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Target Hash Link</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Target Hash Link</label>
                   <input
                     type="text"
                     value={slideForm.link}
                     onChange={(e) => setSlideForm((f) => ({ ...f, link: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                   />
                 </div>
               </div>
               <div className="space-y-2">
-                <label className="block font-semibold uppercase text-[10px]">Banner Image URL / Upload</label>
+                <label className="block font-semibold text-[#4E426B]">Banner Image URL / Upload</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={slideForm.img || ''}
                     onChange={(e) => setSlideForm((f) => ({ ...f, img: e.target.value }))}
-                    className="flex-1 h-9 px-3 border border-[#E5DEC9]"
+                    className="flex-1 h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
-                  <label className="h-9 px-3 border border-[#151311] bg-[#FAF8F4] inline-flex items-center gap-1 cursor-pointer">
+                  <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1 cursor-pointer font-semibold">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload</span>
                     <input
@@ -3351,13 +3115,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setSlideEditorOpen(false)}
-                  className="h-9 px-4 border border-[#E5DEC9]"
+                  className="h-10 px-4 rounded-xl border border-[#E5DCFA]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
                 >
                   Save Slide
                 </button>
@@ -3373,20 +3137,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Edit Wholesale Banner"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setWsBannerEditorOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-md w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="font-serif text-xl font-medium border-b border-[#E5DEC9] pb-2">
+            <h2 className="text-lg font-bold text-[#1F1638] border-b border-[#F0EBFC] pb-2">
               Wholesale Promotional Banner
             </h2>
             <form onSubmit={handleSaveWsBanner} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Slot #</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Slot #</label>
                   <input
                     type="number"
                     min={1}
@@ -3394,30 +3158,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setWsBannerForm((f) => ({ ...f, slot: Number(e.target.value) || 1 }))
                     }
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold uppercase text-[10px] mb-1">Target Link</label>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Target Link</label>
                   <input
                     type="text"
                     value={wsBannerForm.link || ''}
                     onChange={(e) => setWsBannerForm((f) => ({ ...f, link: e.target.value }))}
-                    className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                   />
                 </div>
               </div>
               <div className="space-y-2">
-                <label className="block font-semibold uppercase text-[10px]">Image URL / Upload *</label>
+                <label className="block font-semibold text-[#4E426B]">Image URL / Upload *</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     required
                     value={wsBannerForm.img}
                     onChange={(e) => setWsBannerForm((f) => ({ ...f, img: e.target.value }))}
-                    className="flex-1 h-9 px-3 border border-[#E5DEC9]"
+                    className="flex-1 h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
-                  <label className="h-9 px-3 border border-[#151311] bg-[#FAF8F4] inline-flex items-center gap-1 cursor-pointer">
+                  <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1 cursor-pointer font-semibold">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload</span>
                     <input
@@ -3438,13 +3202,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setWsBannerEditorOpen(false)}
-                  className="h-9 px-4 border border-[#E5DEC9]"
+                  className="h-10 px-4 rounded-xl border border-[#E5DCFA]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
                 >
                   Save Banner
                 </button>
@@ -3460,56 +3224,56 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Edit Homepage Tile"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setTileEditorOpen(false)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-md w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="font-serif text-xl font-medium border-b border-[#E5DEC9] pb-2">
+            <h2 className="text-lg font-bold text-[#1F1638] border-b border-[#F0EBFC] pb-2">
               {tileEditIdx !== null ? 'Edit Catalogue Tile' : 'Add Catalogue Tile'}
             </h2>
             <form onSubmit={handleSaveHomeTile} className="space-y-3">
               <div>
-                <label className="block font-semibold uppercase text-[10px] mb-1">Tile Name *</label>
+                <label className="block font-semibold text-[#4E426B] mb-1">Tile Name *</label>
                 <input
                   type="text"
                   required
                   value={tileForm.n}
                   onChange={(e) => setTileForm((f) => ({ ...f, n: e.target.value }))}
-                  className="w-full h-9 px-3 border border-[#E5DEC9]"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                 />
               </div>
               <div>
-                <label className="block font-semibold uppercase text-[10px] mb-1">Subtitle</label>
+                <label className="block font-semibold text-[#4E426B] mb-1">Subtitle</label>
                 <input
                   type="text"
                   value={tileForm.subtitle}
                   onChange={(e) => setTileForm((f) => ({ ...f, subtitle: e.target.value }))}
-                  className="w-full h-9 px-3 border border-[#E5DEC9]"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                 />
               </div>
               <div>
-                <label className="block font-semibold uppercase text-[10px] mb-1">Target Hash Link</label>
+                <label className="block font-semibold text-[#4E426B] mb-1">Target Hash Link</label>
                 <input
                   type="text"
                   value={tileForm.link}
                   onChange={(e) => setTileForm((f) => ({ ...f, link: e.target.value }))}
                   placeholder="#t-saree-collection"
-                  className="w-full h-9 px-3 border border-[#E5DEC9] font-mono"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
                 />
               </div>
               <div className="space-y-2">
-                <label className="block font-semibold uppercase text-[10px]">Image URL / Upload</label>
+                <label className="block font-semibold text-[#4E426B]">Image URL / Upload</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={tileForm.img}
                     onChange={(e) => setTileForm((f) => ({ ...f, img: e.target.value }))}
-                    className="flex-1 h-9 px-3 border border-[#E5DEC9]"
+                    className="flex-1 h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
-                  <label className="h-9 px-3 border border-[#151311] bg-[#FAF8F4] inline-flex items-center gap-1 cursor-pointer">
+                  <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1 cursor-pointer font-semibold">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload</span>
                     <input
@@ -3530,13 +3294,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setTileEditorOpen(false)}
-                  className="h-9 px-4 border border-[#E5DEC9]"
+                  className="h-10 px-4 rounded-xl border border-[#E5DCFA]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
                 >
                   Save Tile
                 </button>
@@ -3552,38 +3316,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Edit Wholesale Category Cover"
-          className="fixed inset-0 z-50 bg-[#151311]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1F1638]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setWsCatEditId(null)}
         >
           <div
-            className="bg-[#FFFFFF] border border-[#E5DEC9] max-w-md w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#EAE5FA] rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="font-serif text-xl font-medium border-b border-[#E5DEC9] pb-2">
+            <h2 className="text-lg font-bold text-[#1F1638] border-b border-[#F0EBFC] pb-2">
               Edit Wholesale Category ({wsCatEditId})
             </h2>
             <form onSubmit={handleSaveWholesaleCatCover} className="space-y-3">
               <div>
-                <label className="block font-semibold uppercase text-[10px] mb-1">Display Title</label>
+                <label className="block font-semibold text-[#4E426B] mb-1">Display Title</label>
                 <input
                   type="text"
                   value={wsCatEditForm.displayName}
                   onChange={(e) =>
                     setWsCatEditForm((f) => ({ ...f, displayName: e.target.value }))
                   }
-                  className="w-full h-9 px-3 border border-[#E5DEC9]"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                 />
               </div>
               <div className="space-y-2">
-                <label className="block font-semibold uppercase text-[10px]">Cover Photo URL / Upload</label>
+                <label className="block font-semibold text-[#4E426B]">Cover Photo URL / Upload</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={wsCatEditForm.img}
                     onChange={(e) => setWsCatEditForm((f) => ({ ...f, img: e.target.value }))}
-                    className="flex-1 h-9 px-3 border border-[#E5DEC9]"
+                    className="flex-1 h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                   />
-                  <label className="h-9 px-3 border border-[#151311] bg-[#FAF8F4] inline-flex items-center gap-1 cursor-pointer">
+                  <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1 cursor-pointer font-semibold">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload</span>
                     <input
@@ -3604,13 +3368,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setWsCatEditId(null)}
-                  className="h-9 px-4 border border-[#E5DEC9]"
+                  className="h-10 px-4 rounded-xl border border-[#E5DCFA]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="h-9 px-5 bg-[#151311] text-[#FAF8F4] font-semibold uppercase"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
                 >
                   Save Cover
                 </button>

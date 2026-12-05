@@ -177,12 +177,39 @@ export default function App() {
       applyStoreSnapshot(snap);
     });
 
+    const onStorageSync = (e: StorageEvent) => {
+      if (e.key !== 'zv_admin_catalog_overrides_v1' || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as Record<string, unknown>;
+        if (Array.isArray(parsed.products)) setProducts(parsed.products as Product[]);
+        if (Array.isArray(parsed.categories)) setCategories(parsed.categories as CategoryGroup[]);
+        if (Array.isArray(parsed.homeSections)) setHomeSections(parsed.homeSections as HomeSection[]);
+        if (Array.isArray(parsed.heroSlides)) setHeroSlides(parsed.heroSlides as HeroSlide[]);
+        if (Array.isArray(parsed.wholesaleProducts)) {
+          setWholesaleProducts(parsed.wholesaleProducts as WholesaleProduct[]);
+        }
+        if (Array.isArray(parsed.wholesaleBanners)) {
+          setWholesaleBanners(parsed.wholesaleBanners as WholesaleBanner[]);
+        }
+        if (parsed.wholesaleCatImages && typeof parsed.wholesaleCatImages === 'object') {
+          setWholesaleCatImages(parsed.wholesaleCatImages as Record<string, string>);
+        }
+        if (parsed.siteConfig && typeof parsed.siteConfig === 'object') {
+          setSiteConfig(parsed.siteConfig as SiteConfig);
+        }
+      } catch {
+        // Ignore malformed cache updates
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
+
     const unsub = subscribeAuth((u) => {
       setUser(u);
     });
 
     return () => {
       active = false;
+      window.removeEventListener('storage', onStorageSync);
       unsub();
     };
   }, []);
@@ -307,7 +334,7 @@ export default function App() {
 
   const cartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
   const visibleProducts = React.useMemo(
-    () => products.filter((p) => p.status !== 'Hidden'),
+    () => products.filter((p) => p.status !== 'Hidden' && p.status !== 'Inactive'),
     [products],
   );
   const visibleCategories = React.useMemo(
@@ -315,7 +342,43 @@ export default function App() {
     [categories],
   );
 
+  useEffect(() => {
+    if (!isAdminRoute && siteConfig.metaTitle) {
+      document.title = siteConfig.metaTitle;
+    }
+  }, [isAdminRoute, siteConfig.metaTitle]);
+
   const renderMainContent = () => {
+    if (!isAdminRoute && siteConfig.maintenanceMode) {
+      return (
+        <div className="min-h-[70vh] flex items-center justify-center px-6 py-16 bg-[#FAF8F4]">
+          <div className="max-w-lg w-full bg-white border border-[#E5DEC9] p-8 sm:p-10 text-center space-y-4">
+            <p className="text-[11px] uppercase tracking-[0.24em] text-[#B08B45] font-semibold">
+              Scheduled Atelier Maintenance
+            </p>
+            <h1 className="font-serif text-3xl text-[#151311]">
+              {siteConfig.storeName || 'ZAVRA'} Will Return Shortly
+            </h1>
+            <p className="text-sm text-[#6E655B]">
+              We are curating new collections on www.zavra.in. For urgent orders or wholesale quotes, reach our concierge directly.
+            </p>
+            <div className="pt-2 flex flex-wrap justify-center gap-3">
+              <a
+                href={buildWhatsAppUrl(
+                  siteConfig.whatsapp || BIZ.wa,
+                  'Hi ZAVRA, I would like assistance while the store is updating.',
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-2.5 bg-[#151311] text-white text-xs font-semibold uppercase tracking-wider"
+              >
+                WhatsApp Concierge
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
     if (isAdminRoute) {
       return (
         <AdminPage
@@ -471,6 +534,7 @@ export default function App() {
           products={visibleProducts}
           currency={currency}
           user={user}
+          siteConfig={siteConfig}
           onOrderComplete={() => setCart([])}
           onNavigate={navigate}
           onToast={showToast}
@@ -522,7 +586,8 @@ export default function App() {
           cartCount={cartCount}
           wishlistCount={wishlist.length}
           userLabel={user?.displayName || user?.email?.split('@')[0] || null}
-          categories={categories}
+          categories={visibleCategories}
+          siteConfig={siteConfig}
           onNavigate={navigate}
           onOpenAccount={() => setAccountOpen(true)}
         />

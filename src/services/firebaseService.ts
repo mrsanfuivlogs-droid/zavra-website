@@ -208,14 +208,21 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
 
     const ob = (a: { ord?: number }, b: { ord?: number }) => (a.ord || 0) - (b.ord || 0);
 
+    const bundleDoc = stDocs.find((x) => x.id === 'categoriesBundle')?.data();
+    const bundleCategories = Array.isArray(bundleDoc?.categories)
+      ? (bundleDoc.categories as CategoryGroup[]).filter((c) => c && c.id && c.n)
+      : [];
+
     const catDocs = stDocs
       .filter((x) => x.id.startsWith('cat_'))
       .map((x) => x.data())
       .sort((a, b) => Number(a.ord || 0) - Number(b.ord || 0));
 
-    // Merge remote categories if present
+    // Merge remote categories if present (categoriesBundle preserves full metadata & custom departments)
     let categories = INITIAL_CATEGORIES;
-    if (catDocs.length > 0) {
+    if (bundleCategories.length > 0) {
+      categories = bundleCategories;
+    } else if (catDocs.length > 0) {
       const grouped = new Map<string, string[]>();
       for (const c of catDocs) {
         const grp = String(c.group || 'women');
@@ -395,6 +402,25 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
           featGuest: siteDoc.featGuest !== false,
           featOffers: siteDoc.featOffers !== false,
           featNotif: siteDoc.featNotif !== false,
+          gstin: siteDoc.gstin ? String(siteDoc.gstin) : undefined,
+          legalBusinessName: siteDoc.legalBusinessName ? String(siteDoc.legalBusinessName) : undefined,
+          announcementText: siteDoc.announcementText ? String(siteDoc.announcementText) : undefined,
+          announcementLink: siteDoc.announcementLink ? String(siteDoc.announcementLink) : undefined,
+          instagramUrl: siteDoc.instagramUrl ? String(siteDoc.instagramUrl) : undefined,
+          facebookUrl: siteDoc.facebookUrl ? String(siteDoc.facebookUrl) : undefined,
+          youtubeUrl: siteDoc.youtubeUrl ? String(siteDoc.youtubeUrl) : undefined,
+          twitterUrl: siteDoc.twitterUrl ? String(siteDoc.twitterUrl) : undefined,
+          linkedinUrl: siteDoc.linkedinUrl ? String(siteDoc.linkedinUrl) : undefined,
+          googleMapsUrl: siteDoc.googleMapsUrl ? String(siteDoc.googleMapsUrl) : undefined,
+          metaTitle: siteDoc.metaTitle ? String(siteDoc.metaTitle) : undefined,
+          metaDescription: siteDoc.metaDescription ? String(siteDoc.metaDescription) : undefined,
+          metaKeywords: siteDoc.metaKeywords ? String(siteDoc.metaKeywords) : undefined,
+          maintenanceMode: Boolean(siteDoc.maintenanceMode),
+          freeDeliveryThresholdInr:
+            siteDoc.freeDeliveryThresholdInr != null
+              ? Number(siteDoc.freeDeliveryThresholdInr)
+              : undefined,
+          logoUrl: siteDoc.logoUrl ? String(siteDoc.logoUrl) : undefined,
         }
       : DEFAULT_SITE_CONFIG;
 
@@ -590,6 +616,16 @@ export async function adminSaveSiteConfig(config: SiteConfig): Promise<void> {
   await setDoc(doc(db, 'store', 'site'), config, { merge: true });
 }
 
+export async function adminSaveCategoriesBundle(categories: CategoryGroup[]): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', 'categoriesBundle'), { categories, updatedAt: Date.now() });
+}
+
+export async function adminSaveAdminExt(payload: Record<string, unknown>): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'store', 'adminExt'), { ...payload, updatedAt: Date.now() }, { merge: true });
+}
+
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
   try {
     const { auth } = ensureAppAndAuth();
@@ -628,3 +664,4 @@ export async function logoutUser(): Promise<void> {
   const { auth } = ensureAppAndAuth();
   await signOut(auth);
 }
+

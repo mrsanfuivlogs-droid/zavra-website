@@ -446,4 +446,53 @@ export function isAdminRouteMatch(pathname: string, hash: string): boolean {
   return cleanPath.endsWith('/admin') || cleanPath.endsWith('/admin.html');
 }
 
+export interface DepartmentStats {
+  totalProducts: number;
+  activeProducts: number;
+  hiddenProducts: number;
+  lowStockProducts: number;
+  outOfStockProducts: number;
+  inventoryValueInr: number;
+  subCategoryCounts: { name: string; count: number }[];
+}
 
+export function computeDepartmentStats(
+  products: Product[],
+  deptId?: string,
+): DepartmentStats {
+  const scoped = deptId && deptId !== 'all' ? products.filter((p) => p.c === deptId) : products;
+  let activeProducts = 0;
+  let hiddenProducts = 0;
+  let lowStockProducts = 0;
+  let outOfStockProducts = 0;
+  let inventoryValueInr = 0;
+  const subMap = new Map<string, number>();
+
+  for (const p of scoped) {
+    const isActive = !p.status || p.status === 'Active';
+    if (isActive) activeProducts += 1;
+    else hiddenProducts += 1;
+
+    const st = Number(p.st ?? 0);
+    if (st <= 0) outOfStockProducts += 1;
+    else if (st <= 5) lowStockProducts += 1;
+
+    inventoryValueInr += Number(p.p || 0) * Math.max(1, st);
+    const sub = p.s || 'General';
+    subMap.set(sub, (subMap.get(sub) || 0) + 1);
+  }
+
+  const subCategoryCounts = Array.from(subMap.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    totalProducts: scoped.length,
+    activeProducts,
+    hiddenProducts,
+    lowStockProducts,
+    outOfStockProducts,
+    inventoryValueInr,
+    subCategoryCounts,
+  };
+}
