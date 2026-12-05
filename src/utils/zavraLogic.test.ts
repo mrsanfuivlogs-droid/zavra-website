@@ -8,6 +8,7 @@ import {
   discountPercent,
   filterAndSortProducts,
   formatPrice,
+  isAdminRouteMatch,
   matchProductToTileName,
   mergeWholesaleHeroSlides,
   normalizeCatalogueKey,
@@ -431,6 +432,18 @@ test('computeAdminSummary aggregates stock, wholesale, banner, category, and non
   assert.equal(summary.pendingOrderCount, 1);
   assert.equal(summary.totalOrderRevenueInr, 7999);
 });
+
+test('isAdminRouteMatch detects standalone /admin paths and #admin hashes', () => {
+  assert.equal(isAdminRouteMatch('/admin', ''), true);
+  assert.equal(isAdminRouteMatch('/admin/', ''), true);
+  assert.equal(isAdminRouteMatch('/admin.html', ''), true);
+  assert.equal(isAdminRouteMatch('/zavra-website/admin.html', ''), true);
+  assert.equal(isAdminRouteMatch('/', '#admin'), true);
+  assert.equal(isAdminRouteMatch('/', '#admin-retail'), true);
+  assert.equal(isAdminRouteMatch('/', ''), false);
+  assert.equal(isAdminRouteMatch('/', '#wholesale'), false);
+});
+
 
 
 

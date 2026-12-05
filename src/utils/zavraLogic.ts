@@ -437,3 +437,13 @@ export function computeAdminSummary(input: {
   };
 }
 
+export function isAdminRouteMatch(pathname: string, hash: string): boolean {
+  const cleanHash = String(hash || '').replace(/^#/, '').toLowerCase();
+  if (cleanHash === 'admin' || cleanHash.startsWith('admin-')) {
+    return true;
+  }
+  const cleanPath = String(pathname || '').toLowerCase().replace(/\/+$/, '');
+  return cleanPath.endsWith('/admin') || cleanPath.endsWith('/admin.html');
+}
+
+

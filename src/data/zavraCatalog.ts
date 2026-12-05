@@ -12,8 +12,8 @@ export const BIZ = {
   wa: '917980205271',
   phones: ['+91 79802 05271', '+91 76020 74049'],
   email: 'supportzavra@gmail.com',
-  site: 'https://www.zavra.com',
-  domainDisplay: 'www.zavra.com',
+  site: 'https://www.zavra.in',
+  domainDisplay: 'www.zavra.in',
   fb: '',
   ig: '',
 };
@@ -1168,7 +1168,7 @@ export const POLICY_PAGES: Record<string, { title: string; sections: { heading: 
     sections: [
       {
         heading: 'International Couture & Craftsmanship',
-        body: 'ZAVRA (www.zavra.com) is an international fashion house uniting heritage Indian handloom weaving, fine zari embroidery, and contemporary silhouettes for global wardrobes across India, UAE, Europe, North America, and Asia-Pacific.',
+        body: 'ZAVRA (www.zavra.in) is an international fashion house uniting heritage Indian handloom weaving, fine zari embroidery, and contemporary silhouettes for global wardrobes across India, UAE, Europe, North America, and Asia-Pacific.',
       },
       {
         heading: 'Our Divisions',
@@ -1223,7 +1223,7 @@ export const POLICY_PAGES: Record<string, { title: string; sections: { heading: 
     sections: [
       {
         heading: 'Terms of Service',
-        body: 'By placing an order with ZAVRA (www.zavra.com), you agree to our pricing, authenticity, and dispatch policies. Handloom weaves and artisan embroidery naturally carry subtle artisanal variations.',
+        body: 'By placing an order with ZAVRA (www.zavra.in), you agree to our pricing, authenticity, and dispatch policies. Handloom weaves and artisan embroidery naturally carry subtle artisanal variations.',
       },
     ],
   },

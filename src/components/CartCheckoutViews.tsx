@@ -853,16 +853,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               >
                 Track Order
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onNavigate('admin');
-                }}
-                className="w-full py-2.5 border border-[#B08B45] bg-[#151311] text-[#D4B679] text-xs font-semibold uppercase tracking-[0.14em]"
+              <a
+                href={withBase('/admin.html')}
+                onClick={() => onClose()}
+                className="block w-full py-2.5 text-center border border-[#B08B45] bg-[#151311] text-[#D4B679] text-xs font-semibold uppercase tracking-[0.14em]"
               >
                 Admin Control Panel
-              </button>
+              </a>
               <button
                 type="button"
                 onClick={handleLogout}

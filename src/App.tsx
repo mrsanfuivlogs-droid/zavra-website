@@ -31,7 +31,7 @@ import {
   loadLiveStore,
   subscribeAuth,
 } from './services/firebaseService';
-import { buildWhatsAppUrl } from './utils/zavraLogic';
+import { buildWhatsAppUrl, isAdminRouteMatch, withBase } from './utils/zavraLogic';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
 import { CatalogViews } from './components/CatalogViews';
@@ -128,25 +128,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const refreshStore = async () => {
-    const snap = await loadLiveStore();
-    setProducts(snap.products);
-    setCategories(snap.categories);
-    setHomeSections(snap.homeSections);
-    setHeroSlides(snap.heroSlides);
-    setWholesaleProducts(snap.wholesaleProducts);
-    setWholesaleBanners(snap.wholesaleBanners);
-    setWholesaleSubCats(snap.wholesaleSubCats);
-    setWholesaleCatImages(snap.wholesaleCatImages);
-    setSiteConfig(snap.siteConfig);
-    setFromFirebase(snap.fromFirebase);
+  const readAdminCatalogCache = <T,>(field: string, fallback: T): T => {
+    try {
+      const raw = localStorage.getItem('zv_admin_catalog_overrides_v1');
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return (parsed[field] as T) ?? fallback;
+    } catch {
+      return fallback;
+    }
   };
 
-  // Load live Firebase store data while preserving demo fallback
-  useEffect(() => {
-    let active = true;
-    loadLiveStore().then((snap) => {
-      if (!active) return;
+  const applyStoreSnapshot = (snap: Awaited<ReturnType<typeof loadLiveStore>>) => {
+    if (snap.fromFirebase) {
       setProducts(snap.products);
       setCategories(snap.categories);
       setHomeSections(snap.homeSections);
@@ -156,7 +150,31 @@ export default function App() {
       setWholesaleSubCats(snap.wholesaleSubCats);
       setWholesaleCatImages(snap.wholesaleCatImages);
       setSiteConfig(snap.siteConfig);
-      setFromFirebase(snap.fromFirebase);
+    } else {
+      setProducts(readAdminCatalogCache('products', snap.products));
+      setCategories(readAdminCatalogCache('categories', snap.categories));
+      setHomeSections(readAdminCatalogCache('homeSections', snap.homeSections));
+      setHeroSlides(readAdminCatalogCache('heroSlides', snap.heroSlides));
+      setWholesaleProducts(readAdminCatalogCache('wholesaleProducts', snap.wholesaleProducts));
+      setWholesaleBanners(readAdminCatalogCache('wholesaleBanners', snap.wholesaleBanners));
+      setWholesaleSubCats(snap.wholesaleSubCats);
+      setWholesaleCatImages(readAdminCatalogCache('wholesaleCatImages', snap.wholesaleCatImages));
+      setSiteConfig(readAdminCatalogCache('siteConfig', snap.siteConfig));
+    }
+    setFromFirebase(snap.fromFirebase);
+  };
+
+  const refreshStore = async () => {
+    const snap = await loadLiveStore();
+    applyStoreSnapshot(snap);
+  };
+
+  // Load live Firebase store data while preserving demo/local admin overrides
+  useEffect(() => {
+    let active = true;
+    loadLiveStore().then((snap) => {
+      if (!active) return;
+      applyStoreSnapshot(snap);
     });
 
     const unsub = subscribeAuth((u) => {
@@ -188,10 +206,22 @@ export default function App() {
 
   const navigate = (nextHash: string) => {
     const clean = nextHash.replace(/^#/, '');
+    if (clean === 'admin') {
+      window.location.assign(withBase('/admin.html'));
+      return;
+    }
     if (clean === '' || clean === 'home') {
+      if (isAdminRouteMatch(window.location.pathname, '')) {
+        window.location.assign(withBase('/'));
+        return;
+      }
       window.location.hash = '';
       setHash('');
     } else {
+      if (isAdminRouteMatch(window.location.pathname, '')) {
+        window.location.assign(`${withBase('/')}#${clean}`);
+        return;
+      }
       window.location.hash = clean;
       setHash(clean);
     }
@@ -266,7 +296,7 @@ export default function App() {
     });
   };
 
-  const isAdminRoute = hash === 'admin' || hash.startsWith('admin-');
+  const isAdminRoute = isAdminRouteMatch(window.location.pathname, hash);
   const adminTabFromHash = (hash.startsWith('admin-') ? hash.slice(6) : 'overview') as AdminSectionTab;
 
   const isWholesaleRoute =
@@ -276,6 +306,14 @@ export default function App() {
     hash === 'wcart';
 
   const cartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
+  const visibleProducts = React.useMemo(
+    () => products.filter((p) => p.status !== 'Hidden'),
+    [products],
+  );
+  const visibleCategories = React.useMemo(
+    () => categories.filter((c) => c.active !== false),
+    [categories],
+  );
 
   const renderMainContent = () => {
     if (isAdminRoute) {
@@ -318,7 +356,7 @@ export default function App() {
             wholesaleBanners={wholesaleBanners}
             wholesaleSubCats={wholesaleSubCats}
             wholesaleCatImages={wholesaleCatImages}
-            retailProducts={products}
+            retailProducts={visibleProducts}
             wholesaleCart={wholesaleCart}
             onUpdateWholesaleCart={handleUpdateWholesaleCart}
             onClearWholesaleCart={() => setWholesaleCart({})}
@@ -337,7 +375,7 @@ export default function App() {
             wholesaleBanners={wholesaleBanners}
             wholesaleSubCats={wholesaleSubCats}
             wholesaleCatImages={wholesaleCatImages}
-            retailProducts={products}
+            retailProducts={visibleProducts}
             wholesaleCart={wholesaleCart}
             onUpdateWholesaleCart={handleUpdateWholesaleCart}
             onClearWholesaleCart={() => setWholesaleCart({})}
@@ -356,7 +394,7 @@ export default function App() {
             wholesaleBanners={wholesaleBanners}
             wholesaleSubCats={wholesaleSubCats}
             wholesaleCatImages={wholesaleCatImages}
-            retailProducts={products}
+            retailProducts={visibleProducts}
             wholesaleCart={wholesaleCart}
             onUpdateWholesaleCart={handleUpdateWholesaleCart}
             onClearWholesaleCart={() => setWholesaleCart({})}
@@ -373,7 +411,7 @@ export default function App() {
           wholesaleBanners={wholesaleBanners}
           wholesaleSubCats={wholesaleSubCats}
           wholesaleCatImages={wholesaleCatImages}
-          retailProducts={products}
+          retailProducts={visibleProducts}
           wholesaleCart={wholesaleCart}
           onUpdateWholesaleCart={handleUpdateWholesaleCart}
           onClearWholesaleCart={() => setWholesaleCart({})}
@@ -388,7 +426,7 @@ export default function App() {
         <HomePage
           heroSlides={heroSlides}
           homeSections={homeSections}
-          products={products}
+          products={visibleProducts}
           currency={currency}
           wishlist={wishlist}
           onToggleWishlist={toggleWishlist}
@@ -402,7 +440,7 @@ export default function App() {
       return (
         <ProductDetailPage
           productId={hash.slice(2)}
-          products={products}
+          products={visibleProducts}
           currency={currency}
           wishlist={wishlist}
           onToggleWishlist={toggleWishlist}
@@ -417,7 +455,7 @@ export default function App() {
       return (
         <CartView
           entries={cart}
-          products={products}
+          products={visibleProducts}
           currency={currency}
           onUpdateQty={handleUpdateCartQty}
           onRemoveEntry={handleRemoveCartEntry}
@@ -430,7 +468,7 @@ export default function App() {
       return (
         <CheckoutView
           entries={cart}
-          products={products}
+          products={visibleProducts}
           currency={currency}
           user={user}
           onOrderComplete={() => setCart([])}
@@ -453,8 +491,8 @@ export default function App() {
     return (
       <CatalogViews
         hash={hash}
-        products={products}
-        categories={categories}
+        products={visibleProducts}
+        categories={visibleCategories}
         homeSections={homeSections}
         currency={currency}
         wishlist={wishlist}

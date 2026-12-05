@@ -1006,14 +1006,14 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                   </a>
                   <button
                     type="button"
-                    onClick={() => onToast('Follow ZAVRA @www.zavra.com')}
+                    onClick={() => onToast('Follow ZAVRA @www.zavra.in')}
                     className="w-9 h-9 rounded-full bg-white text-[#6a0d8a] grid place-items-center font-bold text-xs"
                   >
                     IG
                   </button>
                   <button
                     type="button"
-                    onClick={() => onToast('Follow ZAVRA @www.zavra.com')}
+                    onClick={() => onToast('Follow ZAVRA @www.zavra.in')}
                     className="w-9 h-9 rounded-full bg-white text-[#6a0d8a] grid place-items-center font-bold text-xs"
                   >
                     f

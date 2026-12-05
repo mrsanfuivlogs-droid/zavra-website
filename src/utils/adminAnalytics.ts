@@ -1,0 +1,706 @@
+import type {
+  AdCampaign,
+  AdPixelConfig,
+  CouponCode,
+  DeliveryPartner,
+  GstSettlementRecord,
+  MarketingLink,
+  OrderRecord,
+  PaymentGatewayConfig,
+  Product,
+} from '../types/zavra';
+
+export const INITIAL_DELIVERY_PARTNERS: DeliveryPartner[] = [
+  {
+    id: 'dp-delhivery',
+    name: 'Delhivery Surface & Air',
+    region: 'India',
+    code: 'DLV-IN',
+    baseRateInr: 90,
+    freeThresholdInr: 2999,
+    etaDays: '2-4 Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://www.delhivery.com/track/package/{awb}',
+    zones: 'Pan-India (28,000+ Pincodes)',
+    active: true,
+  },
+  {
+    id: 'dp-bluedart',
+    name: 'Blue Dart Priority Air',
+    region: 'India',
+    code: 'BD-AIR',
+    baseRateInr: 130,
+    freeThresholdInr: 4999,
+    etaDays: '1-3 Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://www.bluedart.com/tracking?trackFor=0&trackNo={awb}',
+    zones: 'Metro & Tier-1 Cities India',
+    active: true,
+  },
+  {
+    id: 'dp-shiprocket',
+    name: 'Shiprocket Aggregator',
+    region: 'India',
+    code: 'SR-MULTI',
+    baseRateInr: 85,
+    freeThresholdInr: 2999,
+    etaDays: '3-5 Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://shiprocket.co/tracking/{awb}',
+    zones: 'Pan-India Regional & Rural',
+    active: true,
+  },
+  {
+    id: 'dp-dhl',
+    name: 'DHL Express Worldwide',
+    region: 'International',
+    code: 'DHL-EXP',
+    baseRateInr: 2400,
+    freeThresholdInr: 33500,
+    etaDays: '3-6 Business Days',
+    codSupported: false,
+    trackingUrlTemplate: 'https://www.dhl.com/global-en/home/tracking.html?tracking-id={awb}',
+    zones: 'USA, UK, UAE, EU, Singapore, Australia, Canada',
+    active: true,
+  },
+  {
+    id: 'dp-fedex',
+    name: 'FedEx International Priority',
+    region: 'International',
+    code: 'FDX-INTL',
+    baseRateInr: 2250,
+    freeThresholdInr: 35000,
+    etaDays: '4-7 Business Days',
+    codSupported: false,
+    trackingUrlTemplate: 'https://www.fedex.com/fedextrack/?trknbr={awb}',
+    zones: 'North America, Europe, GCC, APAC',
+    active: true,
+  },
+  {
+    id: 'dp-aramex',
+    name: 'Aramex GCC & Middle East',
+    region: 'International',
+    code: 'ARX-GCC',
+    baseRateInr: 1650,
+    freeThresholdInr: 28000,
+    etaDays: '3-5 Business Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://www.aramex.com/track/results?ShipmentNumber={awb}',
+    zones: 'UAE, Saudi Arabia, Qatar, Kuwait, Oman',
+    active: true,
+  },
+];
+
+export const INITIAL_PAYMENT_GATEWAYS: PaymentGatewayConfig[] = [
+  {
+    id: 'pg-razorpay-in',
+    name: 'Razorpay India (UPI / Cards / Netbanking)',
+    provider: 'Razorpay',
+    region: 'India',
+    mode: 'Live',
+    publicKey: 'rzp_live_zavra_in_948201',
+    merchantId: 'ZAVRA_IN_RZP',
+    feePercent: 2.0,
+    currencies: 'INR',
+    settlementCycle: 'T+2 Business Days',
+    active: true,
+  },
+  {
+    id: 'pg-razorpay-intl',
+    name: 'Razorpay International (Multi-Currency Cards)',
+    provider: 'Razorpay',
+    region: 'International',
+    mode: 'Live',
+    publicKey: 'rzp_live_zavra_intl_510394',
+    merchantId: 'ZAVRA_GLOBAL_RZP',
+    feePercent: 3.0,
+    currencies: 'USD, EUR, GBP, AED, SGD, AUD, CAD',
+    settlementCycle: 'T+4 Business Days',
+    active: true,
+  },
+  {
+    id: 'pg-stripe-global',
+    name: 'Stripe Global Checkout (Apple Pay / Cards)',
+    provider: 'Stripe',
+    region: 'International',
+    mode: 'Live',
+    publicKey: 'pk_live_zavra_51N9x8K2',
+    merchantId: 'acct_zavra_global',
+    feePercent: 2.9,
+    currencies: 'USD, EUR, GBP, AUD, CAD, SGD',
+    settlementCycle: 'T+3 Business Days',
+    active: true,
+  },
+  {
+    id: 'pg-paypal-intl',
+    name: 'PayPal Express Global',
+    provider: 'PayPal',
+    region: 'International',
+    mode: 'Test',
+    publicKey: 'client_zavra_pp_sandbox',
+    merchantId: 'ZAVRA_PP_MERCHANT',
+    feePercent: 3.4,
+    currencies: 'USD, EUR, GBP, AUD',
+    settlementCycle: 'Instant Wallet / T+3 Bank',
+    active: false,
+  },
+  {
+    id: 'pg-phonepe-in',
+    name: 'PhonePe Business UPI Intent',
+    provider: 'PhonePe',
+    region: 'India',
+    mode: 'Live',
+    publicKey: 'PHONEPE_MERCHANT_ZAVRA',
+    merchantId: 'ZAVRAONLINE',
+    feePercent: 0.0,
+    currencies: 'INR',
+    settlementCycle: 'T+1 Business Day',
+    active: true,
+  },
+  {
+    id: 'pg-cod-in',
+    name: 'Cash on Delivery (India & GCC Select)',
+    provider: 'COD',
+    region: 'Both',
+    mode: 'Live',
+    publicKey: 'COD_STANDARD',
+    merchantId: 'ZAVRA_LOGISTICS_COD',
+    feePercent: 1.5,
+    currencies: 'INR, AED',
+    settlementCycle: 'T+5 Remittance',
+    active: true,
+  },
+];
+
+export const INITIAL_COUPONS: CouponCode[] = [
+  {
+    id: 'cpn-1',
+    code: 'ZAVRA10',
+    discountType: 'percent',
+    discountValue: 10,
+    minOrderInr: 2499,
+    maxDiscountInr: 1500,
+    regionScope: 'All',
+    channelScope: 'Retail',
+    expiryDate: '2026-12-31',
+    usageLimit: 500,
+    usedCount: 142,
+    active: true,
+  },
+  {
+    id: 'cpn-2',
+    code: 'BRIDAL500',
+    discountType: 'flat',
+    discountValue: 500,
+    minOrderInr: 5999,
+    maxDiscountInr: 500,
+    regionScope: 'India',
+    channelScope: 'Retail',
+    expiryDate: '2026-12-31',
+    usageLimit: 250,
+    usedCount: 68,
+    active: true,
+  },
+  {
+    id: 'cpn-3',
+    code: 'GLOBAL15',
+    discountType: 'percent',
+    discountValue: 15,
+    minOrderInr: 15000,
+    maxDiscountInr: 4500,
+    regionScope: 'International',
+    channelScope: 'All',
+    expiryDate: '2026-12-31',
+    usageLimit: 200,
+    usedCount: 39,
+    active: true,
+  },
+  {
+    id: 'cpn-4',
+    code: 'BULKVIP5',
+    discountType: 'percent',
+    discountValue: 5,
+    minOrderInr: 25000,
+    maxDiscountInr: 10000,
+    regionScope: 'All',
+    channelScope: 'Wholesale',
+    expiryDate: '2026-12-31',
+    usageLimit: 100,
+    usedCount: 19,
+    active: true,
+  },
+];
+
+export const INITIAL_MARKETING_LINKS: MarketingLink[] = [
+  {
+    id: 'lnk-1',
+    label: 'Instagram Bio Bridal Saree Edit',
+    slug: '/go/ig-bridal',
+    destination: '#t-saree-collection',
+    placement: 'Social Bio',
+    clicks: 1842,
+    active: true,
+  },
+  {
+    id: 'lnk-2',
+    label: 'Wholesale B2B Direct Catalogue',
+    slug: '/go/b2b-lots',
+    destination: '#wholesale',
+    placement: 'Header',
+    clicks: 924,
+    active: true,
+  },
+  {
+    id: 'lnk-3',
+    label: 'Eid & Festive Punjabi Launch',
+    slug: '/go/men-punjabi',
+    destination: '#s-men-punjabi',
+    placement: 'Banner',
+    clicks: 1310,
+    active: true,
+  },
+  {
+    id: 'lnk-4',
+    label: 'Meta Retargeting Couture 2L-5L',
+    slug: '/go/couture-runway',
+    destination: '#s-women-couture-dresses-2l-5l',
+    placement: 'Campaign',
+    clicks: 615,
+    active: true,
+  },
+];
+
+export const INITIAL_GST_SETTLEMENTS: GstSettlementRecord[] = [
+  {
+    id: 'gst-1',
+    settlementId: 'SET-RZP-20261201',
+    gateway: 'Razorpay India',
+    region: 'India',
+    periodLabel: '25 Nov – 01 Dec 2026',
+    grossAmountInr: 248500,
+    taxableValueInr: 236667,
+    cgstInr: 5916,
+    sgstInr: 5917,
+    igstInr: 0,
+    gatewayFeeInr: 4970,
+    netSettledInr: 243530,
+    payoutDate: '2026-12-03',
+    utrNumber: 'HDFC0092847102',
+    status: 'Settled',
+  },
+  {
+    id: 'gst-2',
+    settlementId: 'SET-RZP-INTL-1202',
+    gateway: 'Razorpay International',
+    region: 'International',
+    periodLabel: '25 Nov – 01 Dec 2026',
+    grossAmountInr: 312000,
+    taxableValueInr: 312000,
+    cgstInr: 0,
+    sgstInr: 0,
+    igstInr: 0,
+    gatewayFeeInr: 9360,
+    netSettledInr: 302640,
+    payoutDate: '2026-12-04',
+    utrNumber: 'SWIFT88291044',
+    status: 'Settled',
+  },
+  {
+    id: 'gst-3',
+    settlementId: 'SET-COD-DLV-1204',
+    gateway: 'Delhivery COD Remittance',
+    region: 'India',
+    periodLabel: '28 Nov – 04 Dec 2026',
+    grossAmountInr: 164200,
+    taxableValueInr: 146607,
+    cgstInr: 0,
+    sgstInr: 0,
+    igstInr: 17593,
+    gatewayFeeInr: 2463,
+    netSettledInr: 161737,
+    payoutDate: '2026-12-06',
+    utrNumber: 'PENDING-UTR',
+    status: 'Processing',
+  },
+  {
+    id: 'gst-4',
+    settlementId: 'SET-STR-GLB-1205',
+    gateway: 'Stripe Global',
+    region: 'International',
+    periodLabel: '01 Dec – 05 Dec 2026',
+    grossAmountInr: 196800,
+    taxableValueInr: 196800,
+    cgstInr: 0,
+    sgstInr: 0,
+    igstInr: 0,
+    gatewayFeeInr: 5707,
+    netSettledInr: 191093,
+    payoutDate: '2026-12-08',
+    utrNumber: 'PENDING-STRIPE',
+    status: 'Processing',
+  },
+];
+
+export const INITIAL_AD_PIXEL_CONFIG: AdPixelConfig = {
+  instagramHandle: '@zavra.atelier',
+  metaPixelId: '149283746501928',
+  metaCatalogSync: true,
+  googleAdsId: 'AW-1094827364',
+  googleConversionLabel: 'ZAVRA_PURCHASE_LIVE',
+  googleMerchantSync: true,
+};
+
+export const INITIAL_AD_CAMPAIGNS: AdCampaign[] = [
+  {
+    id: 'ad-ig-1',
+    name: 'Bridal Banarasi Silk Reels',
+    platform: 'Instagram',
+    objective: 'Conversions',
+    dailyBudgetInr: 3500,
+    spendInr: 42000,
+    impressions: 384000,
+    clicks: 11420,
+    conversions: 148,
+    revenueInr: 398400,
+    targetUrl: '#t-saree-collection',
+    status: 'Active',
+  },
+  {
+    id: 'ad-fb-1',
+    name: 'Pan-India Kurti Retargeting DPA',
+    platform: 'Facebook',
+    objective: 'Catalog Sales',
+    dailyBudgetInr: 2800,
+    spendInr: 33600,
+    impressions: 295000,
+    clicks: 8640,
+    conversions: 116,
+    revenueInr: 243600,
+    targetUrl: '#t-kurti-collection',
+    status: 'Active',
+  },
+  {
+    id: 'ad-gg-1',
+    name: 'Google Shopping — Luxury Ethnic & Export',
+    platform: 'Google',
+    objective: 'Conversions',
+    dailyBudgetInr: 4500,
+    spendInr: 54000,
+    impressions: 218000,
+    clicks: 9450,
+    conversions: 134,
+    revenueInr: 455600,
+    targetUrl: '#c-women',
+    status: 'Active',
+  },
+  {
+    id: 'ad-ig-2',
+    name: 'GCC & UK Diaspora Couture Carousel',
+    platform: 'Instagram',
+    objective: 'Traffic',
+    dailyBudgetInr: 2200,
+    spendInr: 15400,
+    impressions: 112000,
+    clicks: 3890,
+    conversions: 31,
+    revenueInr: 128000,
+    targetUrl: '#s-women-couture-dresses-2l-5l',
+    status: 'Paused',
+  },
+];
+
+export interface SalesTimePoint {
+  label: string;
+  grossSalesInr: number;
+  netRevenueInr: number;
+  indiaSalesInr: number;
+  intlSalesInr: number;
+  ordersCount: number;
+}
+
+export type SalesTimeframe = '7d' | '30d' | '90d' | '12m';
+export type SalesChannelFilter = 'all' | 'india' | 'international' | 'wholesale';
+
+const BASE_SERIES: Record<SalesTimeframe, SalesTimePoint[]> = {
+  '7d': [
+    { label: 'Mon', grossSalesInr: 84200, netRevenueInr: 79100, indiaSalesInr: 54200, intlSalesInr: 30000, ordersCount: 24 },
+    { label: 'Tue', grossSalesInr: 96500, netRevenueInr: 90800, indiaSalesInr: 62500, intlSalesInr: 34000, ordersCount: 29 },
+    { label: 'Wed', grossSalesInr: 88900, netRevenueInr: 83400, indiaSalesInr: 58900, intlSalesInr: 30000, ordersCount: 26 },
+    { label: 'Thu', grossSalesInr: 114300, netRevenueInr: 107200, indiaSalesInr: 72300, intlSalesInr: 42000, ordersCount: 34 },
+    { label: 'Fri', grossSalesInr: 138400, netRevenueInr: 129900, indiaSalesInr: 86400, intlSalesInr: 52000, ordersCount: 41 },
+    { label: 'Sat', grossSalesInr: 162800, netRevenueInr: 152400, indiaSalesInr: 101800, intlSalesInr: 61000, ordersCount: 49 },
+    { label: 'Sun', grossSalesInr: 149600, netRevenueInr: 140300, indiaSalesInr: 92600, intlSalesInr: 57000, ordersCount: 44 },
+  ],
+  '30d': [
+    { label: 'Wk 1', grossSalesInr: 482000, netRevenueInr: 452000, indiaSalesInr: 312000, intlSalesInr: 170000, ordersCount: 142 },
+    { label: 'Wk 2', grossSalesInr: 548000, netRevenueInr: 514000, indiaSalesInr: 356000, intlSalesInr: 192000, ordersCount: 164 },
+    { label: 'Wk 3', grossSalesInr: 619000, netRevenueInr: 580000, indiaSalesInr: 398000, intlSalesInr: 221000, ordersCount: 185 },
+    { label: 'Wk 4', grossSalesInr: 714000, netRevenueInr: 669000, indiaSalesInr: 451000, intlSalesInr: 263000, ordersCount: 214 },
+  ],
+  '90d': [
+    { label: 'Oct W1-2', grossSalesInr: 940000, netRevenueInr: 882000, indiaSalesInr: 615000, intlSalesInr: 325000, ordersCount: 278 },
+    { label: 'Oct W3-4', grossSalesInr: 1180000, netRevenueInr: 1106000, indiaSalesInr: 775000, intlSalesInr: 405000, ordersCount: 342 },
+    { label: 'Nov W1-2', grossSalesInr: 1420000, netRevenueInr: 1332000, indiaSalesInr: 910000, intlSalesInr: 510000, ordersCount: 416 },
+    { label: 'Nov W3-4', grossSalesInr: 1580000, netRevenueInr: 1482000, indiaSalesInr: 998000, intlSalesInr: 582000, ordersCount: 465 },
+    { label: 'Dec W1', grossSalesInr: 1725000, netRevenueInr: 1618000, indiaSalesInr: 1085000, intlSalesInr: 640000, ordersCount: 512 },
+  ],
+  '12m': [
+    { label: 'Jan', grossSalesInr: 1420000, netRevenueInr: 1330000, indiaSalesInr: 940000, intlSalesInr: 480000, ordersCount: 410 },
+    { label: 'Feb', grossSalesInr: 1560000, netRevenueInr: 1462000, indiaSalesInr: 1010000, intlSalesInr: 550000, ordersCount: 452 },
+    { label: 'Mar', grossSalesInr: 1790000, netRevenueInr: 1678000, indiaSalesInr: 1150000, intlSalesInr: 640000, ordersCount: 518 },
+    { label: 'Apr', grossSalesInr: 1680000, netRevenueInr: 1575000, indiaSalesInr: 1090000, intlSalesInr: 590000, ordersCount: 489 },
+    { label: 'May', grossSalesInr: 1920000, netRevenueInr: 1800000, indiaSalesInr: 1240000, intlSalesInr: 680000, ordersCount: 560 },
+    { label: 'Jun', grossSalesInr: 1840000, netRevenueInr: 1724000, indiaSalesInr: 1185000, intlSalesInr: 655000, ordersCount: 534 },
+    { label: 'Jul', grossSalesInr: 2050000, netRevenueInr: 1922000, indiaSalesInr: 1310000, intlSalesInr: 740000, ordersCount: 598 },
+    { label: 'Aug', grossSalesInr: 2290000, netRevenueInr: 2146000, indiaSalesInr: 1460000, intlSalesInr: 830000, ordersCount: 665 },
+    { label: 'Sep', grossSalesInr: 2480000, netRevenueInr: 2324000, indiaSalesInr: 1575000, intlSalesInr: 905000, ordersCount: 720 },
+    { label: 'Oct', grossSalesInr: 2940000, netRevenueInr: 2756000, indiaSalesInr: 1890000, intlSalesInr: 1050000, ordersCount: 842 },
+    { label: 'Nov', grossSalesInr: 3260000, netRevenueInr: 3055000, indiaSalesInr: 2080000, intlSalesInr: 1180000, ordersCount: 936 },
+    { label: 'Dec', grossSalesInr: 3580000, netRevenueInr: 3356000, indiaSalesInr: 2260000, intlSalesInr: 1320000, ordersCount: 1024 },
+  ],
+};
+
+export function buildSalesReportSeries(
+  timeframe: SalesTimeframe,
+  channel: SalesChannelFilter,
+  liveOrders: OrderRecord[] = [],
+): {
+  points: SalesTimePoint[];
+  totalGrossInr: number;
+  totalNetInr: number;
+  totalOrders: number;
+  avgOrderValueInr: number;
+} {
+  const base = BASE_SERIES[timeframe].map((pt) => ({ ...pt }));
+
+  // Fold live Firebase orders into the latest data bucket so real checkout sales reflect immediately
+  const validOrders = liveOrders.filter(
+    (o) => String(o.status || '').toLowerCase() !== 'cancelled',
+  );
+  if (validOrders.length > 0 && base.length > 0) {
+    const last = base[base.length - 1];
+    for (const o of validOrders) {
+      const amt = Number(o.total || 0);
+      const isIntl = o.region === 'International' || String(o.pay || '').toLowerCase().includes('intl');
+      last.grossSalesInr += amt;
+      last.netRevenueInr += Math.round(amt * 0.94);
+      if (isIntl) last.intlSalesInr += amt;
+      else last.indiaSalesInr += amt;
+      last.ordersCount += 1;
+    }
+  }
+
+  const points = base.map((pt) => {
+    if (channel === 'india') {
+      return {
+        ...pt,
+        grossSalesInr: pt.indiaSalesInr,
+        netRevenueInr: Math.round(pt.indiaSalesInr * 0.94),
+        ordersCount: Math.max(1, Math.round(pt.ordersCount * 0.65)),
+      };
+    }
+    if (channel === 'international') {
+      return {
+        ...pt,
+        grossSalesInr: pt.intlSalesInr,
+        netRevenueInr: Math.round(pt.intlSalesInr * 0.93),
+        ordersCount: Math.max(1, Math.round(pt.ordersCount * 0.35)),
+      };
+    }
+    if (channel === 'wholesale') {
+      const wsGross = Math.round(pt.grossSalesInr * 0.42);
+      return {
+        ...pt,
+        grossSalesInr: wsGross,
+        netRevenueInr: Math.round(wsGross * 0.96),
+        ordersCount: Math.max(1, Math.round(pt.ordersCount * 0.14)),
+      };
+    }
+    return pt;
+  });
+
+  const totalGrossInr = points.reduce((s, p) => s + p.grossSalesInr, 0);
+  const totalNetInr = points.reduce((s, p) => s + p.netRevenueInr, 0);
+  const totalOrders = points.reduce((s, p) => s + p.ordersCount, 0);
+  const avgOrderValueInr = totalOrders > 0 ? Math.round(totalGrossInr / totalOrders) : 0;
+
+  return {
+    points,
+    totalGrossInr,
+    totalNetInr,
+    totalOrders,
+    avgOrderValueInr,
+  };
+}
+
+export function computeGstSummary(
+  settlements: GstSettlementRecord[],
+  products: Product[],
+): {
+  grossInr: number;
+  taxableInr: number;
+  cgstInr: number;
+  sgstInr: number;
+  igstInr: number;
+  totalGstInr: number;
+  gatewayFeesInr: number;
+  netSettledInr: number;
+  pendingSettlementInr: number;
+  hsnBreakdown: {
+    hsn: string;
+    label: string;
+    gstRate: number;
+    productCount: number;
+    inventoryValueInr: number;
+  }[];
+} {
+  let grossInr = 0;
+  let taxableInr = 0;
+  let cgstInr = 0;
+  let sgstInr = 0;
+  let igstInr = 0;
+  let gatewayFeesInr = 0;
+  let netSettledInr = 0;
+  let pendingSettlementInr = 0;
+
+  for (const s of settlements) {
+    grossInr += s.grossAmountInr;
+    taxableInr += s.taxableValueInr;
+    cgstInr += s.cgstInr;
+    sgstInr += s.sgstInr;
+    igstInr += s.igstInr;
+    gatewayFeesInr += s.gatewayFeeInr;
+    if (s.status === 'Settled') {
+      netSettledInr += s.netSettledInr;
+    } else {
+      pendingSettlementInr += s.netSettledInr;
+    }
+  }
+
+  const totalGstInr = cgstInr + sgstInr + igstInr;
+
+  const hsnMap = new Map<
+    string,
+    { hsn: string; label: string; gstRate: number; productCount: number; inventoryValueInr: number }
+  >();
+
+  for (const p of products) {
+    const gstRate = p.gstRate ?? (p.c === 'kitchen' ? 18 : p.p > 2500 ? 12 : 5);
+    const hsn =
+      p.hsnCode ||
+      (p.c === 'kitchen'
+        ? '7323'
+        : p.s.toLowerCase().includes('saree')
+          ? '5007'
+          : p.c === 'men'
+            ? '6205'
+            : '6204');
+    const label =
+      hsn === '5007'
+        ? 'Silk Sarees & Woven Fabrics'
+        : hsn === '6204'
+          ? 'Women Apparel & Kurtis'
+          : hsn === '6205'
+            ? 'Menswear & Tailoring'
+            : 'Home & Kitchen Equipment';
+    const existing = hsnMap.get(hsn) || {
+      hsn,
+      label,
+      gstRate,
+      productCount: 0,
+      inventoryValueInr: 0,
+    };
+    existing.productCount += 1;
+    existing.inventoryValueInr += p.p * Math.max(1, p.st ?? 1);
+    hsnMap.set(hsn, existing);
+  }
+
+  return {
+    grossInr,
+    taxableInr,
+    cgstInr,
+    sgstInr,
+    igstInr,
+    totalGstInr,
+    gatewayFeesInr,
+    netSettledInr,
+    pendingSettlementInr,
+    hsnBreakdown: Array.from(hsnMap.values()).sort((a, b) => b.inventoryValueInr - a.inventoryValueInr),
+  };
+}
+
+export function computeAdMetrics(campaigns: AdCampaign[]): {
+  totalSpendInr: number;
+  totalRevenueInr: number;
+  totalImpressions: number;
+  totalClicks: number;
+  totalConversions: number;
+  blendedRoas: number;
+  ctrPercent: number;
+} {
+  let totalSpendInr = 0;
+  let totalRevenueInr = 0;
+  let totalImpressions = 0;
+  let totalClicks = 0;
+  let totalConversions = 0;
+
+  for (const c of campaigns) {
+    totalSpendInr += c.spendInr;
+    totalRevenueInr += c.revenueInr;
+    totalImpressions += c.impressions;
+    totalClicks += c.clicks;
+    totalConversions += c.conversions;
+  }
+
+  const blendedRoas = totalSpendInr > 0 ? Number((totalRevenueInr / totalSpendInr).toFixed(2)) : 0;
+  const ctrPercent =
+    totalImpressions > 0 ? Number(((totalClicks / totalImpressions) * 100).toFixed(2)) : 0;
+
+  return {
+    totalSpendInr,
+    totalRevenueInr,
+    totalImpressions,
+    totalClicks,
+    totalConversions,
+    blendedRoas,
+    ctrPercent,
+  };
+}
+
+export function computeCouponDiscount(
+  coupon: CouponCode,
+  cartSubtotalInr: number,
+  options: { hasOnlyFixedPrice?: boolean } = {},
+): { eligible: boolean; discountInr: number; reason?: string } {
+  if (!coupon.active) return { eligible: false, discountInr: 0, reason: 'Coupon is paused.' };
+  if (coupon.usedCount >= coupon.usageLimit) {
+    return { eligible: false, discountInr: 0, reason: 'Coupon usage limit reached.' };
+  }
+  if (options.hasOnlyFixedPrice) {
+    return { eligible: false, discountInr: 0, reason: 'Fixed-price items are excluded from coupons.' };
+  }
+  if (cartSubtotalInr < coupon.minOrderInr) {
+    return {
+      eligible: false,
+      discountInr: 0,
+      reason: `Minimum order ₹${coupon.minOrderInr} required.`,
+    };
+  }
+  const rawDiscount =
+    coupon.discountType === 'percent'
+      ? Math.round((cartSubtotalInr * coupon.discountValue) / 100)
+      : coupon.discountValue;
+  const capped = Math.min(rawDiscount, coupon.maxDiscountInr || rawDiscount, cartSubtotalInr);
+  return { eligible: true, discountInr: capped };
+}
+
+export function buildCsvDownload(headers: string[], rows: (string | number)[][]): string {
+  const escape = (val: string | number) => {
+    const s = String(val ?? '');
+    if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  };
+  return [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+}

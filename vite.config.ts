@@ -26,9 +26,25 @@ export default defineConfig(({command}) => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          if (fs.existsSync(distDir)) {
+            const adminDir = path.resolve(distDir, 'admin');
+            fs.mkdirSync(adminDir, {recursive: true});
+            fs.writeFileSync(
+              path.join(adminDir, 'index.html'),
+              '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../admin.html"><script>location.replace("../admin.html" + location.hash);</script></head><body>Redirecting to <a href="../admin.html">ZAVRA Admin</a>...</body></html>',
+            );
+          }
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          admin: path.resolve(__dirname, 'admin.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

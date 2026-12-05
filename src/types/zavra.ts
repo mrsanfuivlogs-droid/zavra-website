@@ -41,7 +41,10 @@ export interface Product {
   wst?: string; // western luxury key
   grp?: string; // color-family group
   szSet?: boolean;
-  status?: string;
+  status?: string; // 'Active' | 'Hidden' | 'Inactive'
+  fixedPrice?: boolean; // prevents coupon/promo overrides when locked
+  gstRate?: number; // 0 | 5 | 12 | 18 | 28
+  hsnCode?: string;
   rt?: number;
   rv?: number;
 }
@@ -50,6 +53,9 @@ export interface CategoryGroup {
   id: string;
   n: string;
   subs: string[];
+  img?: string;
+  active?: boolean;
+  subMeta?: Record<string, { img?: string; desc?: string; active?: boolean }>;
 }
 
 export interface CatalogueTile {
@@ -157,6 +163,7 @@ export interface OrderRecord {
   total: number;
   ship: number;
   ts: number;
+  region?: 'India' | 'International';
   items: {
     pid: string;
     n: string;
@@ -186,14 +193,125 @@ export interface SiteConfig {
   featGuest: boolean;
   featOffers: boolean;
   featNotif: boolean;
+  gstin?: string;
+  legalBusinessName?: string;
+  announcementText?: string;
+  announcementLink?: string;
+  instagramUrl?: string;
+  facebookUrl?: string;
+  googleMapsUrl?: string;
+}
+
+export type DeliveryRegion = 'India' | 'International';
+
+export interface DeliveryPartner {
+  id: string;
+  name: string;
+  region: DeliveryRegion;
+  code: string;
+  baseRateInr: number;
+  freeThresholdInr: number;
+  etaDays: string;
+  codSupported: boolean;
+  trackingUrlTemplate: string;
+  zones: string;
+  active: boolean;
+}
+
+export type GatewayRegion = 'India' | 'International' | 'Both';
+
+export interface PaymentGatewayConfig {
+  id: string;
+  name: string;
+  provider: 'Razorpay' | 'Stripe' | 'PayPal' | 'PhonePe' | 'Cashfree' | 'COD' | 'Wire';
+  region: GatewayRegion;
+  mode: 'Live' | 'Test';
+  publicKey: string;
+  merchantId: string;
+  feePercent: number;
+  currencies: string;
+  settlementCycle: string;
+  active: boolean;
+}
+
+export interface CouponCode {
+  id: string;
+  code: string;
+  discountType: 'percent' | 'flat';
+  discountValue: number;
+  minOrderInr: number;
+  maxDiscountInr: number;
+  regionScope: 'All' | 'India' | 'International';
+  channelScope: 'All' | 'Retail' | 'Wholesale';
+  expiryDate: string;
+  usageLimit: number;
+  usedCount: number;
+  active: boolean;
+}
+
+export interface MarketingLink {
+  id: string;
+  label: string;
+  slug: string;
+  destination: string;
+  placement: 'Header' | 'Footer' | 'Banner' | 'Social Bio' | 'Campaign';
+  clicks: number;
+  active: boolean;
+}
+
+export interface GstSettlementRecord {
+  id: string;
+  settlementId: string;
+  gateway: string;
+  region: 'India' | 'International';
+  periodLabel: string;
+  grossAmountInr: number;
+  taxableValueInr: number;
+  cgstInr: number;
+  sgstInr: number;
+  igstInr: number;
+  gatewayFeeInr: number;
+  netSettledInr: number;
+  payoutDate: string;
+  utrNumber: string;
+  status: 'Settled' | 'Processing' | 'On Hold';
+}
+
+export type AdPlatform = 'Instagram' | 'Facebook' | 'Google';
+
+export interface AdCampaign {
+  id: string;
+  name: string;
+  platform: AdPlatform;
+  objective: 'Conversions' | 'Catalog Sales' | 'Traffic' | 'Brand Awareness';
+  dailyBudgetInr: number;
+  spendInr: number;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  revenueInr: number;
+  targetUrl: string;
+  status: 'Active' | 'Paused' | 'Draft';
+}
+
+export interface AdPixelConfig {
+  instagramHandle: string;
+  metaPixelId: string;
+  metaCatalogSync: boolean;
+  googleAdsId: string;
+  googleConversionLabel: string;
+  googleMerchantSync: boolean;
 }
 
 export type AdminSectionTab =
   | 'overview'
   | 'retail'
   | 'wholesale'
-  | 'banners'
   | 'catalogue'
+  | 'sales'
+  | 'logistics'
+  | 'banners'
+  | 'gst'
+  | 'ads'
   | 'orders'
   | 'settings';
-

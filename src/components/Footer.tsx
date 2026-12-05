@@ -1,7 +1,7 @@
 import React from 'react';
 import type { SiteConfig } from '../types/zavra';
 import { BIZ } from '../data/zavraCatalog';
-import { buildWhatsAppUrl } from '../utils/zavraLogic';
+import { buildWhatsAppUrl, withBase } from '../utils/zavraLogic';
 
 interface FooterProps {
   siteConfig?: SiteConfig;
@@ -139,13 +139,12 @@ export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
             >
               Contact Us
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
+            <a
+              href={withBase('/admin.html')}
               className="text-[#D4B679] hover:text-[#FAF8F4]"
             >
               Admin Portal
-            </button>
+            </a>
           </div>
         </div>
       </div>
