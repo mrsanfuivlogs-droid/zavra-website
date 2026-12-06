@@ -790,19 +790,3 @@ export function mergeLocalCatalogOverrides<T extends { id: string }>(
   );
   return localOnly.length > 0 ? [...localOnly, ...remoteItems] : remoteItems;
 }
-
-
-export function mergeLocalCatalogOverrides<T extends { id: string }>(
-  remoteItems: T[],
-  cachedItems: T[],
-  localPrefix: string,
-): T[] {
-  if (!Array.isArray(cachedItems) || cachedItems.length === 0) return remoteItems;
-  const remoteIds = new Set(remoteItems.map((item) => item.id));
-  const localOnly = cachedItems.filter(
-    (item) => item && typeof item.id === 'string' && item.id.startsWith(localPrefix) && !remoteIds.has(item.id),
-  );
-  return localOnly.length > 0 ? [...localOnly, ...remoteItems] : remoteItems;
-}
-
-

@@ -267,30 +267,6 @@ export default function App() {
     siteConfig,
   ]);
 
-  useEffect(() => {
-    if (!isAdminRouteMatch(window.location.pathname, hash)) return;
-    writeStorageJson('zv_admin_catalog_overrides_v1', {
-      products,
-      categories,
-      homeSections,
-      heroSlides,
-      wholesaleProducts,
-      wholesaleBanners,
-      wholesaleCatImages,
-      siteConfig,
-    });
-  }, [
-    hash,
-    products,
-    categories,
-    homeSections,
-    heroSlides,
-    wholesaleProducts,
-    wholesaleBanners,
-    wholesaleCatImages,
-    siteConfig,
-  ]);
-
   const navigate = (nextHash: string) => {
     const clean = nextHash.replace(/^#/, '');
     if (clean === 'admin') {

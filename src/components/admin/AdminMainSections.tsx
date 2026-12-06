@@ -204,29 +204,6 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
     });
   }, [products, dashDept, dashSubCat, dashSearch]);
 
-  const activeDashSubs = useMemo(() => {
-    if (dashDept === 'ALL') {
-      const merged = new Set<string>();
-      for (const cat of categories) {
-        for (const s of getSubcategoriesForDepartment(categories, products, cat.id)) {
-          merged.add(s);
-        }
-      }
-      return Array.from(merged);
-    }
-    return getSubcategoriesForDepartment(categories, products, dashDept);
-  }, [categories, products, dashDept]);
-
-  const dashFilteredProducts = useMemo(() => {
-    const q = dashSearch.trim().toLowerCase();
-    return products.filter((p) => {
-      if (dashDept !== 'ALL' && p.c !== dashDept) return false;
-      if (dashSubCat !== 'ALL' && p.s !== dashSubCat) return false;
-      if (!q) return true;
-      return `${p.n} ${p.sku} ${p.s} ${p.c} ${p.mat || ''}`.toLowerCase().includes(q);
-    });
-  }, [products, dashDept, dashSubCat, dashSearch]);
-
   // Mini SVG curve geometry
   const w = 420;
   const h = 165;
