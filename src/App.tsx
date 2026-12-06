@@ -31,7 +31,12 @@ import {
   loadLiveStore,
   subscribeAuth,
 } from './services/firebaseService';
-import { buildWhatsAppUrl, isAdminRouteMatch, withBase } from './utils/zavraLogic';
+import {
+  buildWhatsAppUrl,
+  isAdminRouteMatch,
+  normalizeStoreCategories,
+  withBase,
+} from './utils/zavraLogic';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
 import { CatalogViews } from './components/CatalogViews';
@@ -142,7 +147,7 @@ export default function App() {
   const applyStoreSnapshot = (snap: Awaited<ReturnType<typeof loadLiveStore>>) => {
     if (snap.fromFirebase) {
       setProducts(snap.products);
-      setCategories(snap.categories);
+      setCategories(normalizeStoreCategories(snap.categories));
       setHomeSections(snap.homeSections);
       setHeroSlides(snap.heroSlides);
       setWholesaleProducts(snap.wholesaleProducts);
@@ -152,7 +157,7 @@ export default function App() {
       setSiteConfig(snap.siteConfig);
     } else {
       setProducts(readAdminCatalogCache('products', snap.products));
-      setCategories(readAdminCatalogCache('categories', snap.categories));
+      setCategories(normalizeStoreCategories(readAdminCatalogCache('categories', snap.categories)));
       setHomeSections(readAdminCatalogCache('homeSections', snap.homeSections));
       setHeroSlides(readAdminCatalogCache('heroSlides', snap.heroSlides));
       setWholesaleProducts(readAdminCatalogCache('wholesaleProducts', snap.wholesaleProducts));
@@ -182,7 +187,9 @@ export default function App() {
       try {
         const parsed = JSON.parse(e.newValue) as Record<string, unknown>;
         if (Array.isArray(parsed.products)) setProducts(parsed.products as Product[]);
-        if (Array.isArray(parsed.categories)) setCategories(parsed.categories as CategoryGroup[]);
+        if (Array.isArray(parsed.categories)) {
+          setCategories(normalizeStoreCategories(parsed.categories as CategoryGroup[]));
+        }
         if (Array.isArray(parsed.homeSections)) setHomeSections(parsed.homeSections as HomeSection[]);
         if (Array.isArray(parsed.heroSlides)) setHeroSlides(parsed.heroSlides as HeroSlide[]);
         if (Array.isArray(parsed.wholesaleProducts)) {
@@ -490,6 +497,8 @@ export default function App() {
           heroSlides={heroSlides}
           homeSections={homeSections}
           products={visibleProducts}
+          categories={visibleCategories}
+          wholesaleProducts={wholesaleProducts}
           currency={currency}
           wishlist={wishlist}
           onToggleWishlist={toggleWishlist}

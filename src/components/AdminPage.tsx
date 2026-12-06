@@ -62,6 +62,7 @@ import {
 } from '../data/zavraCatalog';
 import {
   adminDeleteHeroSlide,
+  adminDeleteOrder,
   adminDeleteProduct,
   adminDeleteWholesaleBanner,
   adminDeleteWholesaleProduct,
@@ -76,12 +77,16 @@ import {
   adminSaveWholesaleBanner,
   adminSaveWholesaleCatOverride,
   adminSaveWholesaleProduct,
+  adminUpdateOrderRecord,
   adminUpdateOrderStatus,
+  LIVE_ORDERS_STORAGE_KEY,
   loginWithEmail,
   loginWithGoogle,
   logoutUser,
+  readLocalLiveOrders,
 } from '../services/firebaseService';
 import {
+  buildOrderSmsText,
   computeAdminSummary,
   discountPercent,
   formatPrice,
@@ -92,6 +97,7 @@ import {
   withBase,
 } from '../utils/zavraLogic';
 import {
+  deriveCustomersFromOrders,
   INITIAL_ACTIVITY_LOG,
   INITIAL_AD_CAMPAIGNS,
   INITIAL_AD_PIXEL_CONFIG,
@@ -100,8 +106,7 @@ import {
   INITIAL_GST_SETTLEMENTS,
   INITIAL_MARKETING_LINKS,
   INITIAL_PAYMENT_GATEWAYS,
-  INITIAL_RETURN_REQUESTS,
-  INITIAL_SUPPORT_TICKETS,
+  mergeRequiredLogisticsDefaults,
 } from '../utils/adminAnalytics';
 import { ZavraShoppingLogo } from './admin/ZavraLogo';
 import { AdminLoginScreen } from './admin/AdminLoginScreen';
@@ -279,16 +284,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   // Extended A-to-Z Modules State (persisted locally + synced to Firestore when signed in)
   const initialExt = useMemo(() => {
     const stored = readLocalJson<Record<string, unknown>>(ADMIN_EXT_STORAGE_KEY, {});
+    const mergedLogistics = mergeRequiredLogisticsDefaults(
+      (stored.deliveryPartners as DeliveryPartner[]) || INITIAL_DELIVERY_PARTNERS,
+      (stored.paymentGateways as PaymentGatewayConfig[]) || INITIAL_PAYMENT_GATEWAYS,
+    );
     return {
-      deliveryPartners: (stored.deliveryPartners as DeliveryPartner[]) || INITIAL_DELIVERY_PARTNERS,
-      paymentGateways: (stored.paymentGateways as PaymentGatewayConfig[]) || INITIAL_PAYMENT_GATEWAYS,
+      deliveryPartners: mergedLogistics.deliveryPartners,
+      paymentGateways: mergedLogistics.paymentGateways,
       coupons: (stored.coupons as CouponCode[]) || INITIAL_COUPONS,
       marketingLinks: (stored.marketingLinks as MarketingLink[]) || INITIAL_MARKETING_LINKS,
       gstSettlements: (stored.gstSettlements as GstSettlementRecord[]) || INITIAL_GST_SETTLEMENTS,
       adCampaigns: (stored.adCampaigns as AdCampaign[]) || INITIAL_AD_CAMPAIGNS,
       adPixelConfig: (stored.adPixelConfig as AdPixelConfig) || INITIAL_AD_PIXEL_CONFIG,
-      returns: (stored.returns as ReturnRequest[]) || INITIAL_RETURN_REQUESTS,
-      supportTickets: (stored.supportTickets as SupportTicket[]) || INITIAL_SUPPORT_TICKETS,
+      returns: Array.isArray(stored.returns) ? (stored.returns as ReturnRequest[]) : [],
+      supportTickets: Array.isArray(stored.supportTickets)
+        ? (stored.supportTickets as SupportTicket[])
+        : [],
       blockedCustomers: (stored.blockedCustomers as Record<string, boolean>) || {},
       activityLog: (stored.activityLog as AdminActivityEntry[]) || INITIAL_ACTIVITY_LOG,
     };
@@ -529,6 +540,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       void loadOrders();
     }
   }, [user, previewBypass]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LIVE_ORDERS_STORAGE_KEY) {
+        const local = readLocalLiveOrders();
+        if (local.length > 0 || orders.length > 0) {
+          void loadOrders();
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [orders.length]);
+
+  const customers = useMemo(
+    () => deriveCustomersFromOrders(orders, blockedCustomers),
+    [orders, blockedCustomers],
+  );
 
   const summary = useMemo(
     () =>
@@ -1349,16 +1379,61 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   // --- Orders, Returns, Support & Customer Handlers ---
   const handleOrderStatusChange = async (orderId: string, nextStatus: string) => {
+    const target = orders.find((o) => o.id === orderId);
+    const smsText = target
+      ? buildOrderSmsText({ ...target, status: nextStatus })
+      : `ZAVRA: Your order #${orderId} is now ${nextStatus}.`;
+    const patch: Partial<OrderRecord> = {
+      status: nextStatus,
+      smsSent: settingsForm.autoSmsOnOrder !== false,
+      smsMessage: smsText,
+      smsSentAt: Date.now(),
+    };
     setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o)),
+      prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)),
     );
-    logActivity('Order Status Updated', `Order #${orderId} → ${nextStatus}`, 'Order');
+    logActivity(
+      'Order Status Updated',
+      `Order #${orderId} → ${nextStatus}${settingsForm.autoSmsOnOrder !== false ? ' (Auto-SMS queued)' : ''}`,
+      'Order',
+    );
     try {
-      await adminUpdateOrderStatus(orderId, nextStatus);
+      await adminUpdateOrderRecord(orderId, patch).catch(() =>
+        adminUpdateOrderStatus(orderId, nextStatus),
+      );
       onToast(`Order #${orderId} → ${nextStatus}`);
     } catch (errObj) {
       setSyncNotice(describeSyncResult(errObj));
     }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    if (expandedOrderId === orderId) setExpandedOrderId(null);
+    logActivity('Order Removed', `Deleted order #${orderId}`, 'Order');
+    try {
+      await adminDeleteOrder(orderId);
+      onToast(`Removed order #${orderId}`);
+    } catch (errObj) {
+      setSyncNotice(describeSyncResult(errObj));
+      onToast(`Removed order #${orderId} locally`);
+    }
+  };
+
+  const handleMarkSmsSent = async (orderId: string, smsMessage: string) => {
+    const patch: Partial<OrderRecord> = {
+      smsSent: true,
+      smsMessage,
+      smsSentAt: Date.now(),
+    };
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
+    logActivity('Customer SMS Dispatched', `Sent SMS for order #${orderId}`, 'Order');
+    try {
+      await adminUpdateOrderRecord(orderId, patch);
+    } catch {
+      // Updated locally
+    }
+    onToast(`SMS prepared for order #${orderId}`);
   };
 
   const handleUpdateReturnStatus = (id: string, nextStatus: ReturnRequest['status']) => {
@@ -1547,10 +1622,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const PRODUCT_SUB_LINKS: { id: AdminSectionTab; label: string; count?: number }[] = [
     { id: 'retail', label: 'All Products', count: products.length },
-    { id: 'women-section', label: "Women's Collection" },
-    { id: 'men-section', label: "Men's Collection" },
-    { id: 'kids-section', label: 'Kids & Baby' },
-    { id: 'kitchen-section', label: 'Kitchen & Home' },
+    { id: 'women-section', label: 'Women' },
+    { id: 'men-section', label: 'Men' },
+    { id: 'kids-section', label: 'Toys' },
+    { id: 'kitchen-section', label: 'Kitchen Equipment Decoration' },
+    { id: 'wholesale', label: 'Wholesale and Bulk Orders', count: wholesaleProducts.length },
     { id: 'inventory', label: 'Inventory & Stock' },
   ];
 
@@ -1561,7 +1637,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     count?: number;
   }[] = [
     { id: 'catalogue', label: 'Categories', icon: <FolderTree className="w-4 h-4" />, count: summary.subCategoryCount },
-    { id: 'wholesale', label: 'Wholesale & Bulk', icon: <Boxes className="w-4 h-4" />, count: summary.wholesaleCount },
+    { id: 'wholesale', label: 'Wholesale and Bulk Orders', icon: <Boxes className="w-4 h-4" />, count: summary.wholesaleCount },
     { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
     { id: 'logistics', label: 'Payment & Delivery', icon: <CreditCard className="w-4 h-4" />, count: paymentGateways.filter((g) => g.active).length },
     { id: 'ads', label: 'Ads Campaign', icon: <Megaphone className="w-4 h-4" />, count: adCampaigns.filter((a) => a.status === 'Active').length },
@@ -1589,6 +1665,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setActiveTab(tab);
     setMobileMenuOpen(false);
     setNotifPopoverOpen(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   };
 
   const handleGlobalSearchSubmit = (e: React.FormEvent) => {
@@ -1862,10 +1941,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               disabled={refreshing}
               aria-label="Sync live store"
               title="Sync live store"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF8FF] hover:bg-[#F3EEFE] border border-[#E5DCFA] text-xs font-semibold text-[#5B21B6]"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FAF8FF] hover:bg-[#F3EEFE] border border-[#E5DCFA] text-xs font-semibold text-[#5B21B6]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>Sync</span>
+              <span className="hidden sm:inline">Sync</span>
             </button>
           </div>
 
@@ -1986,8 +2065,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               activityLog={activityLog}
               currency={currency}
               onNavigateTab={selectTab}
+              onOpenPendingOrders={() => {
+                setOrderStatusFilter('Pending');
+                const firstPending = orders.find((o) => o.status === 'Pending');
+                if (firstPending) setExpandedOrderId(firstPending.id);
+                selectTab('orders');
+              }}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onInspectOrder={(orderId) => {
+                setOrderStatusFilter('ALL');
                 setExpandedOrderId(orderId);
                 selectTab('orders');
               }}
@@ -2027,7 +2113,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {activeTab === 'women-section' && (
             <ProductsDepartmentView
-              title="Women's Collection"
+              title="Women"
               subtitle="Sarees, Kurtis, Lehengas, Ethnic & Luxury Couture"
               deptScope="women"
               allProducts={products}
@@ -2055,7 +2141,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {activeTab === 'men-section' && (
             <ProductsDepartmentView
-              title="Men's Collection"
+              title="Men"
               subtitle="Kurtas, Bandhgalas, Linen Shirts, Footwear & Accessories"
               deptScope="men"
               allProducts={products}
@@ -2083,8 +2169,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {activeTab === 'kids-section' && (
             <ProductsDepartmentView
-              title="Baby & Kids Section"
-              subtitle="Frocks, Ethnic Sets, Rompers, Toys & Winter Sets"
+              title="Toys"
+              subtitle="Toys, Educational Sets, Kids Frocks, Ethnic & Playtime"
               deptScope="kids"
               allProducts={products}
               categories={categories}
@@ -2111,7 +2197,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {activeTab === 'kitchen-section' && (
             <ProductsDepartmentView
-              title="Kitchen Equipment & Home Decor"
+              title="Kitchen Equipment Decoration"
               subtitle="Cookware, Appliances, Dinnerware, Viral Gadgets & Home Decor"
               deptScope="kitchen"
               allProducts={products}
@@ -2198,11 +2284,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               expandedOrderId={expandedOrderId}
               currency={currency}
               orderStatuses={ORDER_STATUSES}
+              totalCustomersCount={customers.length}
+              totalRevenueInr={summary.totalOrderRevenueInr}
+              totalProductsCount={products.length}
+              onNavigateTab={selectTab}
               onChangeStatusFilter={setOrderStatusFilter}
               onChangeSearch={setOrderSearch}
               onSelectOrder={setExpandedOrderId}
               onRefreshOrders={() => void loadOrders()}
               onUpdateOrderStatus={(id, st) => void handleOrderStatusChange(id, st)}
+              onDeleteOrder={(id) => void handleDeleteOrder(id)}
+              onMarkSmsSent={(id, msg) => void handleMarkSmsSent(id, msg)}
             />
           )}
 

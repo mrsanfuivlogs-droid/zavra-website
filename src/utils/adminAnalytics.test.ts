@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   INITIAL_AD_CAMPAIGNS,
   INITIAL_COUPONS,
+  INITIAL_DELIVERY_PARTNERS,
   INITIAL_GST_SETTLEMENTS,
+  INITIAL_PAYMENT_GATEWAYS,
   buildCsvDownload,
+  buildLiveOrdersReportSeries,
   buildSalesReportSeries,
   computeAdMetrics,
   computeCouponDiscount,
   computeGstSummary,
+  mergeRequiredLogisticsDefaults,
 } from './adminAnalytics';
 import { INITIAL_PRODUCTS } from '../data/zavraCatalog';
 
@@ -91,3 +95,70 @@ test('buildCsvDownload escapes commas and quotes cleanly', () => {
     'SKU,Name,Price\nZV-1,"Silk Saree, Gold",2999\nZV-2,"Cotton ""Jaipur"" Kurti",1499',
   );
 });
+
+test('buildLiveOrdersReportSeries shows strictly ₹0 and 0 orders when no real orders exist', () => {
+  const empty7d = buildLiveOrdersReportSeries('7d', 'all', []);
+  assert.equal(empty7d.totalGrossInr, 0);
+  assert.equal(empty7d.totalNetInr, 0);
+  assert.equal(empty7d.totalOrders, 0);
+  assert.equal(empty7d.avgOrderValueInr, 0);
+
+  const now = Date.now();
+  const realOrders = [
+    {
+      id: 'ZV-REAL-1',
+      uid: 'u1',
+      name: 'Riya',
+      phone: '9876543210',
+      email: 'riya@example.com',
+      addr: 'Park St',
+      city: 'Kolkata',
+      state: 'WB',
+      pin: '700016',
+      pay: 'national',
+      status: 'Pending',
+      total: 2500,
+      ship: 45,
+      ts: now - 1000 * 60 * 10,
+      region: 'India' as const,
+      items: [],
+    },
+    {
+      id: 'ZV-REAL-2',
+      uid: 'u2',
+      name: 'Sam',
+      phone: '+447700900077',
+      email: 'sam@example.com',
+      addr: 'Baker St',
+      city: 'London',
+      state: 'UK',
+      pin: 'NW1',
+      pay: 'international',
+      status: 'Cancelled',
+      total: 9000,
+      ship: 950,
+      ts: now - 1000 * 60 * 5,
+      region: 'International' as const,
+      items: [],
+    },
+  ];
+
+  const report = buildLiveOrdersReportSeries('7d', 'all', realOrders, now);
+  assert.equal(report.totalOrders, 1);
+  assert.equal(report.totalGrossInr, 2500);
+  assert.equal(report.avgOrderValueInr, 2500);
+});
+
+test('mergeRequiredLogisticsDefaults merges Post Office / Dak and National & International payment partners sorted cheapest first', () => {
+  const { deliveryPartners, paymentGateways } = mergeRequiredLogisticsDefaults(
+    INITIAL_DELIVERY_PARTNERS.filter((p) => p.id !== 'dp-postoffice-in'),
+    INITIAL_PAYMENT_GATEWAYS.filter((g) => g.id !== 'pg-national-partner'),
+  );
+
+  assert.equal(deliveryPartners[0].id, 'dp-postoffice-in');
+  assert.equal(deliveryPartners[0].baseRateInr, 45);
+  assert.ok(deliveryPartners.some((p) => p.id === 'dp-postoffice-intl' && p.baseRateInr === 950));
+  assert.ok(paymentGateways.some((g) => g.id === 'pg-national-partner'));
+  assert.ok(paymentGateways.some((g) => g.id === 'pg-international-partner'));
+});
+

@@ -43,7 +43,11 @@ import {
   INITIAL_WHOLESALE_PRODUCTS,
   WHOLESALE_CATEGORIES,
 } from '../data/zavraCatalog';
-import { decodeFirestoreDocument, withBase } from '../utils/zavraLogic';
+import {
+  decodeFirestoreDocument,
+  normalizeStoreCategories,
+  withBase,
+} from '../utils/zavraLogic';
 
 // Connected to the user's live ZAVRA Firebase project (zavra-7ee42)
 export const FB_CFG = {
@@ -168,6 +172,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   featGuest: true,
   featOffers: true,
   featNotif: true,
+  autoSmsOnOrder: true,
+  freeDeliveryThresholdInr: 1499,
 };
 
 export interface StoreSnapshot {
@@ -221,7 +227,7 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
     // Merge remote categories if present (categoriesBundle preserves full metadata & custom departments)
     let categories = INITIAL_CATEGORIES;
     if (bundleCategories.length > 0) {
-      categories = bundleCategories;
+      categories = normalizeStoreCategories(bundleCategories);
     } else if (catDocs.length > 0) {
       const grouped = new Map<string, string[]>();
       for (const c of catDocs) {
@@ -233,17 +239,18 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
         if (!arr.includes(en)) arr.push(en);
       }
       const gn: Record<string, string> = {
-        women: "Women's Fashion",
-        men: "Men's Fashion",
-        kids: 'Kids, Toys & Games',
-        kitchen: 'Kitchen Equipment & Home',
+        women: 'Women',
+        men: 'Men',
+        kids: 'Toys',
+        kitchen: 'Kitchen Equipment Decoration',
+        wholesale: 'Wholesale and Bulk Orders',
       };
       const merged: CategoryGroup[] = [];
       for (const [id, subs] of grouped.entries()) {
         merged.push({ id, n: gn[id] || id, subs });
       }
       if (merged.length > 0) {
-        categories = merged;
+        categories = normalizeStoreCategories(merged);
       }
     }
 
@@ -455,26 +462,88 @@ export async function loadCatalogueItemDoc(slugName: string): Promise<CatalogueI
   }
 }
 
-export async function submitOrderToFirebase(order: OrderRecord): Promise<void> {
-  const { db } = getFirebase();
-  await setDoc(doc(db, 'orders', order.id), order);
-}
+export const LIVE_ORDERS_STORAGE_KEY = 'zv_live_orders_v1';
 
-export async function adminLoadAllOrders(): Promise<OrderRecord[]> {
+export function readLocalLiveOrders(): OrderRecord[] {
   try {
-    const { db } = getFirebase();
-    const snap = await getDocs(collection(db, 'orders'));
-    return snap.docs
-      .map((d) => ({ ...(d.data() as OrderRecord), id: d.id }))
-      .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(LIVE_ORDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as OrderRecord[]) : [];
   } catch {
     return [];
   }
 }
 
+export function writeLocalLiveOrders(orders: OrderRecord[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(LIVE_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function submitOrderToFirebase(order: OrderRecord): Promise<void> {
+  const existing = readLocalLiveOrders().filter((o) => o.id !== order.id);
+  writeLocalLiveOrders([order, ...existing]);
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'orders', order.id), order);
+}
+
+export async function adminLoadAllOrders(): Promise<OrderRecord[]> {
+  const merged = new Map<string, OrderRecord>();
+  for (const localOrd of readLocalLiveOrders()) {
+    if (localOrd && localOrd.id) merged.set(localOrd.id, localOrd);
+  }
+  try {
+    const { db } = getFirebase();
+    const snap = await getDocs(collection(db, 'orders'));
+    for (const d of snap.docs) {
+      const ord = { ...(d.data() as OrderRecord), id: d.id };
+      merged.set(ord.id, ord);
+    }
+  } catch {
+    try {
+      const restDocs = await fetchFirestoreCollectionRest('orders');
+      for (const d of restDocs) {
+        const ord = { ...(d.data() as unknown as OrderRecord), id: d.id };
+        merged.set(ord.id, ord);
+      }
+    } catch {
+      // Offline or restricted permissions; return local live orders only
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
 export async function adminUpdateOrderStatus(orderId: string, status: string): Promise<void> {
+  const updatedLocal = readLocalLiveOrders().map((o) =>
+    o.id === orderId ? { ...o, status } : o,
+  );
+  writeLocalLiveOrders(updatedLocal);
   const { db } = getFirebase();
   await updateDoc(doc(db, 'orders', orderId), { status });
+}
+
+export async function adminUpdateOrderRecord(
+  orderId: string,
+  patch: Partial<OrderRecord>,
+): Promise<void> {
+  const updatedLocal = readLocalLiveOrders().map((o) =>
+    o.id === orderId ? { ...o, ...patch } : o,
+  );
+  writeLocalLiveOrders(updatedLocal);
+  const { db } = getFirebase();
+  await updateDoc(doc(db, 'orders', orderId), patch as Record<string, unknown>);
+}
+
+export async function adminDeleteOrder(orderId: string): Promise<void> {
+  const remaining = readLocalLiveOrders().filter((o) => o.id !== orderId);
+  writeLocalLiveOrders(remaining);
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'orders', orderId));
 }
 
 export async function adminSaveProduct(prod: {

@@ -37,7 +37,7 @@ import {
   filterReturns,
   filterSupportTickets,
 } from '../../utils/adminAnalytics';
-import { formatPrice, withBase } from '../../utils/zavraLogic';
+import { buildWhatsAppUrl, formatPrice, withBase } from '../../utils/zavraLogic';
 import { AdminKpiStrip } from './AdminKpiStrip';
 
 // 1. CUSTOMERS MANAGEMENT VIEW
@@ -83,8 +83,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
   const handleExportCustomers = () => {
     const csv = buildCsvDownload(
-      ['Name', 'Email', 'Phone', 'Location', 'Orders', 'Total Spent (INR)', 'Status'],
-      filtered.map((c) => [c.name, c.email, c.phone, c.location, c.totalOrders, c.totalSpentInr, c.status]),
+      ['Name', 'Email', 'Phone', 'WhatsApp', 'Full Address', 'Orders', 'Total Spent (INR)', 'Status'],
+      filtered.map((c) => [
+        c.name,
+        c.email,
+        c.phone,
+        c.whatsapp || c.phone,
+        c.address || c.location,
+        c.totalOrders,
+        c.totalSpentInr,
+        c.status,
+      ]),
     );
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -187,7 +196,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           {c.email} · {c.phone}
                         </p>
                       </td>
-                      <td className="py-3 px-3 text-[#4E426B]">{c.location}</td>
+                      <td className="py-3 px-3 text-[#4E426B]">
+                        <p className="font-medium text-[#1F1638] max-w-[200px] truncate">{c.address || c.location}</p>
+                        <p className="text-[10px] text-[#6B5F86]">{c.location}</p>
+                      </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold">
                         {c.totalOrders}
                       </td>
@@ -233,11 +245,31 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
           {selected && (
             <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs space-y-3">
               <h2 className="text-sm font-bold text-[#1F1638]">Selected Customer</h2>
-              <div className="p-3.5 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-1 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-1.5 text-xs">
                 <p className="font-bold text-sm text-[#1F1638]">{selected.name}</p>
-                <p className="text-[#6B5F86]">{selected.email}</p>
-                <p className="font-mono text-[#5B21B6]">{selected.phone}</p>
-                <p className="text-[#6B5F86]">{selected.location}</p>
+                <p className="text-[#4E426B]">{selected.address || selected.location}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {selected.phone && selected.phone !== '—' && (
+                    <a href={`tel:${selected.phone}`} className="text-[#5B21B6] font-mono font-semibold underline">
+                      Call: {selected.phone}
+                    </a>
+                  )}
+                  {selected.whatsapp && selected.whatsapp !== '—' && (
+                    <a
+                      href={buildWhatsAppUrl(selected.whatsapp, `Hello ${selected.name}, connecting with you from ZAVRA.`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-emerald-700 font-semibold underline"
+                    >
+                      WhatsApp
+                    </a>
+                  )}
+                  {selected.email && selected.email !== '—' && (
+                    <a href={`mailto:${selected.email}`} className="text-blue-700 font-semibold underline">
+                      Email: {selected.email}
+                    </a>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="p-3 rounded-xl bg-[#F5F0FF]">

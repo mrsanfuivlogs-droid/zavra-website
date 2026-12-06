@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
   LogOut,
   MessageCircle,
+  MessageSquare,
   ShoppingBag,
   Trash2,
+  Truck,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -14,7 +16,9 @@ import type {
   CartEntry,
   CheckoutFormInput,
   CurrencyCode,
+  DeliveryPartner,
   OrderRecord,
+  PaymentGatewayConfig,
   Product,
   SiteConfig,
 } from '../types/zavra';
@@ -27,13 +31,43 @@ import {
   submitOrderToFirebase,
 } from '../services/firebaseService';
 import {
+  INITIAL_DELIVERY_PARTNERS,
+  INITIAL_PAYMENT_GATEWAYS,
+  mergeRequiredLogisticsDefaults,
+} from '../utils/adminAnalytics';
+import {
+  buildOrderSmsText,
+  buildOrderSmsUrl,
   buildWhatsAppUrl,
   calculateCartTotals,
   FREE_COD_THRESHOLD_INR,
   formatPrice,
+  pickCheapestDeliveryPartner,
   validateCheckoutForm,
   withBase,
 } from '../utils/zavraLogic';
+
+function readSyncedLogistics(): {
+  deliveryPartners: DeliveryPartner[];
+  paymentGateways: PaymentGatewayConfig[];
+} {
+  try {
+    const raw = localStorage.getItem('zv_admin_ext_v1');
+    if (!raw) {
+      return mergeRequiredLogisticsDefaults(INITIAL_DELIVERY_PARTNERS, INITIAL_PAYMENT_GATEWAYS);
+    }
+    const parsed = JSON.parse(raw) as {
+      deliveryPartners?: DeliveryPartner[];
+      paymentGateways?: PaymentGatewayConfig[];
+    };
+    return mergeRequiredLogisticsDefaults(
+      Array.isArray(parsed.deliveryPartners) ? parsed.deliveryPartners : INITIAL_DELIVERY_PARTNERS,
+      Array.isArray(parsed.paymentGateways) ? parsed.paymentGateways : INITIAL_PAYMENT_GATEWAYS,
+    );
+  } catch {
+    return mergeRequiredLogisticsDefaults(INITIAL_DELIVERY_PARTNERS, INITIAL_PAYMENT_GATEWAYS);
+  }
+}
 
 interface CartViewProps {
   entries: CartEntry[];
@@ -52,7 +86,20 @@ export const CartView: React.FC<CartViewProps> = ({
   onRemoveEntry,
   onNavigate,
 }) => {
-  const totals = calculateCartTotals(entries, products);
+  const baseTotals = calculateCartTotals(entries, products);
+  const logistics = useMemo(() => readSyncedLogistics(), []);
+  const cheapestIndiaPartner = pickCheapestDeliveryPartner(logistics.deliveryPartners, false);
+  const shippingRateInr = cheapestIndiaPartner?.baseRateInr ?? 45;
+  const freeThreshold = cheapestIndiaPartner?.freeThresholdInr || FREE_COD_THRESHOLD_INR;
+  const qualifiesForFreeShipping = baseTotals.subtotalInr >= freeThreshold;
+  const effectiveShippingInr =
+    baseTotals.subtotalInr === 0 ? 0 : qualifiesForFreeShipping ? 0 : shippingRateInr;
+  const totals = {
+    ...baseTotals,
+    shippingInr: effectiveShippingInr,
+    totalInr: baseTotals.subtotalInr + effectiveShippingInr,
+    qualifiesForFreeShipping,
+  };
   const resolvedItems = entries
     .map((entry) => ({
       entry,
@@ -60,7 +107,7 @@ export const CartView: React.FC<CartViewProps> = ({
     }))
     .filter((x): x is { entry: CartEntry; product: Product } => Boolean(x.product));
 
-  const remainingForFreeCod = Math.max(0, FREE_COD_THRESHOLD_INR - totals.subtotalInr);
+  const remainingForFreeCod = Math.max(0, freeThreshold - totals.subtotalInr);
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-10">
@@ -221,7 +268,9 @@ export const CartView: React.FC<CartViewProps> = ({
                 </dd>
               </div>
               <div className="flex justify-between text-[#6E655B]">
-                <dt>Pan-India Courier</dt>
+                <dt>
+                  Courier ({cheapestIndiaPartner?.name.split('(')[0].trim() || 'Post Office / Dak'})
+                </dt>
                 <dd className="text-[#151311] font-medium">
                   {totals.shippingInr === 0 ? 'Complimentary' : formatPrice(totals.shippingInr, currency)}
                 </dd>
@@ -287,13 +336,56 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onNavigate,
   onToast,
 }) => {
+  const [logistics, setLogistics] = useState(readSyncedLogistics);
+
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      if (e.key === 'zv_admin_ext_v1') setLogistics(readSyncedLogistics());
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+
+  const [form, setForm] = useState<CheckoutFormInput>({
+    name: user?.displayName || '',
+    phone: '',
+    email: user?.email || '',
+    address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    isInternational: false,
+  });
+
+  const eligibleCouriers = useMemo(() => {
+    const region = form.isInternational ? 'International' : 'India';
+    return logistics.deliveryPartners
+      .filter((p) => p.active && p.region === region)
+      .sort((a, b) => Number(a.baseRateInr || 0) - Number(b.baseRateInr || 0));
+  }, [logistics.deliveryPartners, form.isInternational]);
+
+  const cheapestCourier = eligibleCouriers[0] || pickCheapestDeliveryPartner(logistics.deliveryPartners, form.isInternational);
+  const [selectedCourierId, setSelectedCourierId] = useState<string>('');
+
+  const selectedCourier =
+    eligibleCouriers.find((p) => p.id === selectedCourierId) || cheapestCourier || null;
+
+  useEffect(() => {
+    if (cheapestCourier) {
+      setSelectedCourierId(cheapestCourier.id);
+    }
+  }, [form.isInternational, cheapestCourier?.id]);
+
   const baseTotals = calculateCartTotals(entries, products);
   const freeThreshold =
-    siteConfig?.freeDeliveryThresholdInr && siteConfig.freeDeliveryThresholdInr > 0
-      ? siteConfig.freeDeliveryThresholdInr
-      : FREE_COD_THRESHOLD_INR;
+    selectedCourier?.freeThresholdInr && selectedCourier.freeThresholdInr > 0
+      ? selectedCourier.freeThresholdInr
+      : siteConfig?.freeDeliveryThresholdInr && siteConfig.freeDeliveryThresholdInr > 0
+        ? siteConfig.freeDeliveryThresholdInr
+        : FREE_COD_THRESHOLD_INR;
+  const courierRateInr = selectedCourier?.baseRateInr ?? (form.isInternational ? 950 : 45);
   const effectiveShipping =
-    baseTotals.subtotalInr === 0 || baseTotals.subtotalInr >= freeThreshold ? 0 : 95;
+    baseTotals.subtotalInr === 0 || baseTotals.subtotalInr >= freeThreshold ? 0 : courierRateInr;
   const totals = {
     ...baseTotals,
     shippingInr: effectiveShipping,
@@ -307,27 +399,60 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     }))
     .filter((x): x is { entry: CartEntry; product: Product } => Boolean(x.product));
 
-  const paymentOptions: { id: 'cod' | 'upi' | 'wallet' | 'bank' | 'whatsapp'; label: string }[] = [
-    ...(siteConfig?.codOn !== false ? [{ id: 'cod' as const, label: 'Cash on Delivery (COD)' }] : []),
-    ...(siteConfig?.upiOn !== false ? [{ id: 'upi' as const, label: 'UPI / GPay / PhonePe' }] : []),
-    ...(siteConfig?.walletOn ? [{ id: 'wallet' as const, label: 'Cards & Digital Wallets' }] : []),
-    ...(siteConfig?.bankOn ? [{ id: 'bank' as const, label: 'NetBanking / Bank Transfer' }] : []),
-    { id: 'whatsapp' as const, label: 'International Wire via Concierge' },
-  ];
-
-  const [form, setForm] = useState<CheckoutFormInput>({
-    name: user?.displayName || '',
-    phone: '',
-    email: user?.email || '',
-    address: '',
-    city: '',
-    state: '',
-    pincode: '',
-    isInternational: false,
-  });
-  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'upi' | 'wallet' | 'bank' | 'whatsapp'>(
-    paymentOptions[0]?.id || 'cod',
+  const nationalActive = logistics.paymentGateways.some(
+    (g) => g.active && (g.region === 'India' || g.region === 'Both'),
   );
+  const intlActive = logistics.paymentGateways.some(
+    (g) => g.active && (g.region === 'International' || g.region === 'Both'),
+  );
+
+  const paymentOptions: { id: string; label: string; scope: 'National' | 'International' }[] = useMemo(() => {
+    const opts: { id: string; label: string; scope: 'National' | 'International' }[] = [];
+    if (!form.isInternational) {
+      if (nationalActive) {
+        opts.push({
+          id: 'national-online',
+          label: 'National Payment Partner (UPI / Cards / NetBanking)',
+          scope: 'National',
+        });
+      }
+      if (siteConfig?.codOn !== false) {
+        opts.push({ id: 'cod', label: 'National · Cash on Delivery (COD)', scope: 'National' });
+      }
+      if (siteConfig?.upiOn !== false) {
+        opts.push({ id: 'upi', label: 'National · UPI / GPay / PhonePe', scope: 'National' });
+      }
+    } else {
+      if (intlActive) {
+        opts.push({
+          id: 'international-online',
+          label: 'International Payment Partner (Visa / Mastercard / PayPal / Apple Pay)',
+          scope: 'International',
+        });
+      }
+      opts.push({
+        id: 'whatsapp',
+        label: 'International · Global Wire / Concierge Transfer',
+        scope: 'International',
+      });
+      if (siteConfig?.codOn !== false) {
+        opts.push({
+          id: 'cod',
+          label: 'International · Cash on Delivery ($400+ Min)',
+          scope: 'International',
+        });
+      }
+    }
+    return opts;
+  }, [form.isInternational, nationalActive, intlActive, siteConfig?.codOn, siteConfig?.upiOn]);
+
+  const [paymentMethod, setPaymentMethod] = useState<string>('national-online');
+  useEffect(() => {
+    if (paymentOptions.length > 0 && !paymentOptions.some((o) => o.id === paymentMethod)) {
+      setPaymentMethod(paymentOptions[0].id);
+    }
+  }, [paymentOptions, paymentMethod]);
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<{
@@ -337,12 +462,13 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   if (confirmedOrder) {
     const { order, syncedToFirebase } = confirmedOrder;
+    const smsText = order.smsMessage || buildOrderSmsText(order);
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-8 py-14">
         <div className="bg-[#FFFFFF] border border-[#E5DEC9] p-8 sm:p-10 text-center space-y-5">
           <CheckCircle2 className="w-12 h-12 mx-auto text-[#1B3B32]" />
           <p className="text-[11px] uppercase tracking-[0.24em] text-[#B08B45] font-semibold">
-            {syncedToFirebase ? 'Order Confirmed' : 'Order Reference Prepared'}
+            {syncedToFirebase ? 'Order Confirmed' : 'Order Saved Locally'}
           </p>
           <h1 className="font-serif text-3xl font-medium text-[#151311]">
             Thank You, {order.name}
@@ -351,16 +477,27 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             Reference ID: <span className="font-mono font-semibold text-[#151311]">{order.id}</span> ·
             Total: <strong className="tabular-nums">{formatPrice(order.total, currency)}</strong>
           </p>
-          {!syncedToFirebase && (
-            <p className="text-xs text-[#8C6D32] bg-[#FAF8F4] border border-[#E5DEC9] p-3">
-              Your order details are ready. Tap the WhatsApp button below to dispatch directly with our concierge team.
+          {order.selectedCourier && (
+            <p className="text-xs text-[#1B3B32] font-medium">
+              Delivery Partner: {order.selectedCourier}
             </p>
           )}
+          <div className="text-left text-xs bg-[#FAF8F4] border border-[#E5DEC9] p-4 space-y-1">
+            <p className="font-semibold text-[#151311]">Auto-SMS Confirmation Dispatch:</p>
+            <p className="text-[#6E655B]">{smsText}</p>
+          </div>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <a
+              href={buildOrderSmsUrl(order.phone, smsText)}
+              className="px-5 py-3 bg-[#4C1D95] text-white text-xs font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-2"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Open SMS Confirmation</span>
+            </a>
             <a
               href={buildWhatsAppUrl(
                 BIZ.wa,
-                `Hi ZAVRA, confirming Order #${order.id}\nName: ${order.name}\nPhone: ${order.phone}\nAddress: ${order.addr}, ${order.city}, ${order.state} - ${order.pin}\nTotal: ₹${order.total}\nItems:\n${order.items
+                `Hi ZAVRA, confirming Order #${order.id}\nName: ${order.name}\nPhone: ${order.phone}\nEmail: ${order.email || '—'}\nCourier: ${order.selectedCourier || 'Post Office / Dak'}\nAddress: ${order.addr}, ${order.city}, ${order.state} - ${order.pin}\nTotal: ₹${order.total}\nItems:\n${order.items
                   .map((i) => `• ${i.n} (${i.sz}, ${i.cl}) x${i.q}`)
                   .join('\n')}`,
               )}
@@ -393,7 +530,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           onClick={() => onNavigate('c-women')}
           className="px-6 py-3 bg-[#151311] text-[#FAF8F4] text-xs uppercase tracking-[0.16em]"
         >
-          Shop Ladies Couture
+          Shop Women Collection
         </button>
       </div>
     );
@@ -401,7 +538,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validationErr = validateCheckoutForm(form, totals.subtotalInr);
+    const validationErr = validateCheckoutForm(form, totals.subtotalInr, paymentMethod);
     if (validationErr) {
       setError(validationErr);
       return;
@@ -410,8 +547,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     setError(null);
     setSubmitting(true);
 
+    const orderId = `ZV${Date.now().toString().slice(-8)}`;
+    const payLabel =
+      paymentOptions.find((opt) => opt.id === paymentMethod)?.label || 'National Payment Partner';
+    const courierName = selectedCourier?.name || 'Post Office / Dak';
+    const smsMessage = buildOrderSmsText({
+      id: orderId,
+      name: form.name.trim(),
+      total: totals.totalInr,
+      status: 'Pending',
+      selectedCourier: courierName,
+    });
+
     const order: OrderRecord = {
-      id: `ZV${Date.now().toString().slice(-8)}`,
+      id: orderId,
       uid: user?.uid || 'guest',
       name: form.name.trim(),
       phone: form.phone.trim(),
@@ -420,12 +569,16 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       city: form.city.trim(),
       state: form.state.trim(),
       pin: form.pincode.trim(),
-      pay:
-        paymentOptions.find((opt) => opt.id === paymentMethod)?.label || 'Cash on Delivery (COD)',
+      pay: payLabel,
       status: 'Pending',
       total: totals.totalInr,
       ship: totals.shippingInr,
       ts: Date.now(),
+      region: form.isInternational ? 'International' : 'India',
+      selectedCourier: courierName,
+      smsSent: siteConfig?.autoSmsOnOrder !== false,
+      smsMessage,
+      smsSentAt: Date.now(),
       items: resolvedItems.map(({ entry, product }) => ({
         pid: product.id,
         n: product.n,
@@ -437,15 +590,25 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       })),
     };
 
+    if (siteConfig?.autoSmsOnOrder !== false && siteConfig?.smsWebhookUrl) {
+      void fetch(siteConfig.smsWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: order.phone, message: smsMessage, orderId: order.id }),
+      }).catch(() => {
+        // Non-blocking SMS gateway hook
+      });
+    }
+
     try {
       await submitOrderToFirebase(order);
       onOrderComplete();
       setConfirmedOrder({ order, syncedToFirebase: true });
-      onToast(`Order ${order.id} placed successfully`);
+      onToast(`Order ${order.id} placed · SMS notification prepared`);
     } catch {
       onOrderComplete();
       setConfirmedOrder({ order, syncedToFirebase: false });
-      onToast('Order reference created — please confirm via WhatsApp');
+      onToast(`Order ${order.id} saved & SMS confirmation prepared`);
     } finally {
       setSubmitting(false);
     }
@@ -481,7 +644,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                   : 'border-[#E5DEC9] text-[#6E655B]'
               }`}
             >
-              India Delivery
+              National (India Delivery)
             </button>
             <button
               type="button"
@@ -492,7 +655,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                   : 'border-[#E5DEC9] text-[#6E655B]'
               }`}
             >
-              International ($400+ Min COD)
+              International Shipping
             </button>
           </div>
 
@@ -522,7 +685,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[#151311] mb-1.5">
-                {form.isInternational ? 'WhatsApp / Mobile Number *' : '10-Digit Mobile Number *'}
+                {form.isInternational ? 'WhatsApp / Mobile Number *' : 'Mobile & WhatsApp Number *'}
               </label>
               <input
                 type="tel"
@@ -601,9 +764,57 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
           </div>
 
+          {/* Delivery Partner Selection (Cheapest Post Office / Dak Default) */}
+          <div className="pt-2">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#151311] inline-flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5 text-[#1B3B32]" />
+                <span>Delivery Partner ({form.isInternational ? 'International' : 'National'})</span>
+              </p>
+              <span className="text-[11px] font-semibold text-[#1B3B32]">
+                Cheapest Selected Automatically
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {eligibleCouriers.map((partner, idx) => {
+                const isSelected = selectedCourier?.id === partner.id;
+                const isCheapest = idx === 0;
+                return (
+                  <button
+                    key={partner.id}
+                    type="button"
+                    onClick={() => setSelectedCourierId(partner.id)}
+                    className={`p-3 border text-left text-xs flex items-center justify-between gap-2 ${
+                      isSelected
+                        ? 'border-[#151311] bg-[#FAF8F4] font-semibold'
+                        : 'border-[#E5DEC9] text-[#6E655B]'
+                    }`}
+                  >
+                    <div>
+                      <span className="text-[#151311]">{partner.name}</span>
+                      {isCheapest && (
+                        <span className="ml-2 px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          Cheapest Rate
+                        </span>
+                      )}
+                      <span className="block text-[11px] text-[#6E655B] font-normal">
+                        ETA: {partner.etaDays} · {partner.zones}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-[#151311] shrink-0">
+                      {baseTotals.subtotalInr >= (partner.freeThresholdInr || freeThreshold)
+                        ? 'Free'
+                        : formatPrice(partner.baseRateInr, currency)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="pt-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#151311] mb-2">
-              Payment Method
+              Payment Partner ({form.isInternational ? 'International' : 'National'})
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {paymentOptions.map((opt) => (

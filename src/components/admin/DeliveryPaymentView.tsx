@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
   CreditCard,
   Edit3,
   Globe2,
   Plus,
-  ShieldCheck,
   Trash2,
   Truck,
   X,
@@ -18,7 +16,6 @@ import type {
   SiteConfig,
 } from '../../types/zavra';
 import { formatPrice } from '../../utils/zavraLogic';
-import { AdminKpiStrip } from './AdminKpiStrip';
 
 interface DeliveryPaymentViewProps {
   deliveryPartners: DeliveryPartner[];
@@ -73,16 +70,19 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
     active: true,
   });
 
-  const filteredPartners = deliveryPartners.filter(
-    (p) => regionFilter === 'All' || p.region === regionFilter,
-  );
+  const filteredPartners = deliveryPartners
+    .filter((p) => regionFilter === 'All' || p.region === regionFilter)
+    .sort((a, b) => Number(a.baseRateInr || 0) - Number(b.baseRateInr || 0));
   const filteredGateways = paymentGateways.filter(
     (g) => regionFilter === 'All' || g.region === regionFilter || g.region === 'Both',
   );
 
-  const activeGatewaysCount = paymentGateways.filter((g) => g.active).length;
-  const activeCouriersCount = deliveryPartners.filter((p) => p.active).length;
-  const codCouriersCount = deliveryPartners.filter((p) => p.codSupported).length;
+  const cheapestIndiaRate = deliveryPartners
+    .filter((p) => p.active && p.region === 'India')
+    .reduce((min, p) => Math.min(min, Number(p.baseRateInr || 0)), Infinity);
+  const cheapestIntlRate = deliveryPartners
+    .filter((p) => p.active && p.region === 'International')
+    .reduce((min, p) => Math.min(min, Number(p.baseRateInr || 0)), Infinity);
 
   const openPartnerModal = (partner?: DeliveryPartner) => {
     if (partner) {
@@ -173,8 +173,8 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#1F1638]">
-            Payment &amp; Delivery Partners Settings
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1F1638] leading-tight">
+            Payment &amp; Delivery Settings
           </h1>
           <p className="text-xs text-[#6B5F86]">
             Manage Razorpay, Stripe, PayPal, UPI, COD &amp; India / International logistics couriers
@@ -192,7 +192,7 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                   regionFilter === r ? 'bg-[#7C3AED] text-white' : 'text-[#5B21B6] hover:bg-[#F5F0FF]'
                 }`}
               >
-                {r === 'All' ? 'All Regions' : r === 'India' ? 'India Domestic' : 'Out of India'}
+                {r === 'All' ? 'All Regions' : r === 'India' ? 'National (India)' : 'International'}
               </button>
             ))}
           </div>
@@ -206,15 +206,6 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
           </button>
         </div>
       </div>
-
-      <AdminKpiStrip
-        items={[
-          { label: 'Payment Gateways', value: String(paymentGateways.length), subtext: 'Configured providers', tone: 'violet', icon: CreditCard },
-          { label: 'Active Gateways', value: String(activeGatewaysCount), subtext: 'Checkout enabled', tone: 'emerald', icon: CheckCircle2 },
-          { label: 'Delivery Partners', value: String(deliveryPartners.length), subtext: `${activeCouriersCount} active couriers`, tone: 'amber', icon: Truck },
-          { label: 'COD Couriers', value: String(codCouriersCount), subtext: 'Cash on delivery ready', tone: 'blue', icon: ShieldCheck },
-        ]}
-      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8 space-y-5">
@@ -359,10 +350,22 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3EFFC]">
-                  {filteredPartners.map((p) => (
+                  {filteredPartners.map((p) => {
+                    const isCheapest =
+                      p.active &&
+                      ((p.region === 'India' && Number(p.baseRateInr) === cheapestIndiaRate) ||
+                        (p.region === 'International' && Number(p.baseRateInr) === cheapestIntlRate));
+                    return (
                     <tr key={p.id} className="hover:bg-[#FAF8FF]">
                       <td className="py-3 px-4">
-                        <p className="font-bold text-[#1F1638]">{p.name}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-[#1F1638]">{p.name}</p>
+                          {isCheapest && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                              Cheapest Rate
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] font-mono text-[#6B5F86]">
                           {p.code} · {p.codSupported ? 'COD Ready' : 'Prepaid'}
                         </p>
@@ -370,7 +373,7 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                       <td className="py-3 px-3">
                         <span className="inline-flex items-center gap-1 font-semibold text-[#5B21B6]">
                           <Globe2 className="w-3 h-3" />
-                          {p.region === 'India' ? 'India' : 'Out of India'}
+                          {p.region === 'India' ? 'National (India)' : 'International'}
                         </span>
                         <span className="block text-[11px] text-[#6B5F86]">{p.zones}</span>
                       </td>
@@ -427,7 +430,8 @@ export const DeliveryPaymentView: React.FC<DeliveryPaymentViewProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

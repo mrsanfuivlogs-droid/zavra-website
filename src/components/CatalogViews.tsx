@@ -139,7 +139,7 @@ export const CatalogViews: React.FC<CatalogViewsProps> = ({
                 <h2 className="font-serif text-2xl font-medium text-[#151311]">{cat.n}</h2>
                 <button
                   type="button"
-                  onClick={() => onNavigate(`c-${cat.id}`)}
+                  onClick={() => onNavigate(cat.id === 'wholesale' ? 'wholesale' : `c-${cat.id}`)}
                   className="text-xs uppercase tracking-[0.16em] font-semibold text-[#B08B45] hover:text-[#151311]"
                 >
                   View Department →
@@ -152,7 +152,13 @@ export const CatalogViews: React.FC<CatalogViewsProps> = ({
                     <button
                       key={sub}
                       type="button"
-                      onClick={() => onNavigate(`s-${cat.id}-${slugify(sub)}`)}
+                      onClick={() =>
+                        onNavigate(
+                          cat.id === 'wholesale'
+                            ? 'wholesale'
+                            : `s-${cat.id}-${slugify(sub)}`,
+                        )
+                      }
                       className="group bg-[#FFFFFF] border border-[#E5DEC9] hover:border-[#B08B45] text-left transition-colors"
                     >
                       <div className="aspect-[3/4] bg-[#F4EFE6] overflow-hidden">
@@ -185,6 +191,23 @@ export const CatalogViews: React.FC<CatalogViewsProps> = ({
   // 2. Category Page (#c-women, #c-men, etc.)
   if (hash.startsWith('c-')) {
     const cid = hash.slice(2);
+    if (cid === 'wholesale') {
+      return (
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-8 py-12 text-center space-y-4">
+          <h1 className="font-serif text-3xl text-[#151311]">Wholesale and Bulk Orders</h1>
+          <p className="text-sm text-[#6E655B]">
+            Explore factory-direct bulk lots, MOQ boxes, and B2B export pricing.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('wholesale')}
+            className="px-6 py-3 bg-[#151311] text-white text-xs font-semibold uppercase tracking-[0.16em]"
+          >
+            Open Wholesale &amp; Bulk Catalogue →
+          </button>
+        </div>
+      );
+    }
     const cat = categories.find((c) => c.id === cid);
     const catProducts = filterAndSortProducts(products, { category: cid, sort });
     const title = cat?.n || cid.toUpperCase();

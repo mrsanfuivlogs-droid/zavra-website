@@ -15,13 +15,16 @@ import {
   Globe,
   IndianRupee,
   Lock,
+  Mail,
   MessageCircle,
   Package,
   PackageCheck,
+  Phone,
   Plus,
   Printer,
   RefreshCw,
   Search,
+  Send,
   Share2,
   ShieldAlert,
   ShoppingBag,
@@ -44,11 +47,10 @@ import type {
   WholesaleProduct,
 } from '../../types/zavra';
 import { IM_MAP, WHOLESALE_CATEGORIES, WHOLESALE_DEF_IMGS } from '../../data/zavraCatalog';
+import { deriveCustomersFromOrders } from '../../utils/adminAnalytics';
 import {
-  buildSalesReportSeries,
-  deriveCustomersFromOrders,
-} from '../../utils/adminAnalytics';
-import {
+  buildOrderSmsText,
+  buildOrderSmsUrl,
   buildWhatsAppUrl,
   computeDepartmentStats,
   discountPercent,
@@ -64,7 +66,7 @@ function getProductImg(p: Product): string {
 }
 
 // =========================================================================
-// 1. DASHBOARD OVERVIEW VIEW (Matching screenshot 14-23-27)
+// 1. DASHBOARD OVERVIEW VIEW
 // =========================================================================
 interface AdminDashboardOverviewProps {
   products: Product[];
@@ -74,6 +76,7 @@ interface AdminDashboardOverviewProps {
   activityLog: AdminActivityEntry[];
   currency: CurrencyCode;
   onNavigateTab: (tab: AdminSectionTab) => void;
+  onOpenPendingOrders: () => void;
   onInspectProduct: (p: Product) => void;
   onInspectOrder: (orderId: string) => void;
 }
@@ -86,6 +89,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
   activityLog,
   currency,
   onNavigateTab,
+  onOpenPendingOrders,
   onInspectProduct,
   onInspectOrder,
 }) => {
@@ -101,10 +105,51 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
     [orders],
   );
 
-  const salesSeries = useMemo(
-    () => buildSalesReportSeries(range, 'all', orders),
-    [range, orders],
-  );
+  const liveChartPoints = useMemo(() => {
+    const valid = orders.filter((o) => String(o.status || '').toLowerCase() !== 'cancelled');
+    const now = new Date();
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    if (range === '7d') {
+      const buckets: { label: string; startMs: number; endMs: number; grossSalesInr: number }[] = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const startMs = d.getTime();
+        const endMs = startMs + dayMs;
+        buckets.push({
+          label: d.toLocaleDateString('en-US', { weekday: 'short' }),
+          startMs,
+          endMs,
+          grossSalesInr: 0,
+        });
+      }
+      for (const o of valid) {
+        const ts = Number(o.ts || 0);
+        const amt = Number(o.total || 0);
+        const match = buckets.find((b) => ts >= b.startMs && ts < b.endMs);
+        if (match) {
+          match.grossSalesInr += amt;
+        } else if (ts > 0 && ts < buckets[0].startMs) {
+          // Include older orders in the summary total, keep daily points exact
+        }
+      }
+      return buckets.map(({ label, grossSalesInr }) => ({ label, grossSalesInr }));
+    }
+
+    // 30d: 4 weekly buckets
+    const weekBuckets = [0, 1, 2, 3].map((idx) => {
+      const endMs = now.getTime() - (3 - idx) * 7 * dayMs;
+      const startMs = endMs - 7 * dayMs;
+      return { label: `Wk ${idx + 1}`, startMs, endMs, grossSalesInr: 0 };
+    });
+    for (const o of valid) {
+      const ts = Number(o.ts || 0);
+      const amt = Number(o.total || 0);
+      const match = weekBuckets.find((b) => ts >= b.startMs && ts <= b.endMs);
+      if (match) match.grossSalesInr += amt;
+    }
+    return weekBuckets.map(({ label, grossSalesInr }) => ({ label, grossSalesInr }));
+  }, [orders, range]);
 
   const deptDistribution = useMemo(() => {
     const total = Math.max(1, products.length);
@@ -131,7 +176,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
   const padB = 26;
   const pw = w - padL - padR;
   const ph = h - padT - padB;
-  const pts = salesSeries.points.slice(-6);
+  const pts = liveChartPoints;
   const maxVal = Math.max(1000, ...pts.map((p) => p.grossSalesInr)) * 1.15;
   const gx = (i: number) => (pts.length <= 1 ? padL + pw / 2 : padL + (i / (pts.length - 1)) * pw);
   const gy = (v: number) => padT + ph - (v / maxVal) * ph;
@@ -142,13 +187,14 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
     pts.length > 0
       ? `${lineD} L ${gx(pts.length - 1).toFixed(1)} ${(padT + ph).toFixed(1)} L ${gx(0).toFixed(1)} ${(padT + ph).toFixed(1)} Z`
       : '';
-  const latestPt = pts[pts.length - 1];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#1F1638]">Welcome Back, Super Admin</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1F1638] leading-tight">
+            Welcome Back, Super Admin
+          </h1>
           <p className="text-xs text-[#6B5F86]">
             Here&apos;s what&apos;s happening with your ZAVRA retail &amp; wholesale store today
           </p>
@@ -183,27 +229,35 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
             subtext: `${orders.filter((o) => o.status === 'Pending').length} pending review`,
             tone: 'violet',
             icon: ShoppingBag,
+            ctaLabel: 'View Now →',
+            onClick: onOpenPendingOrders,
           },
           {
             label: 'Total Customers',
             value: customers.length.toLocaleString('en-IN'),
-            subtext: 'Live verified buyers',
+            subtext: customers.length === 0 ? 'No customer orders yet' : 'Live verified buyers',
             tone: 'emerald',
             icon: Users,
+            ctaLabel: 'View Now →',
+            onClick: () => onNavigateTab('customers'),
           },
           {
             label: 'Total Revenue',
             value: formatPrice(totalOrderRevenue, currency),
-            subtext: `${wholesaleProducts.length} bulk lots active`,
+            subtext: `${orders.length} live order(s) synced`,
             tone: 'amber',
             icon: IndianRupee,
+            ctaLabel: 'View Now →',
+            onClick: () => onNavigateTab('sales'),
           },
           {
             label: 'Total Products',
             value: products.length.toLocaleString('en-IN'),
-            subtext: `${categories.length} departments live`,
+            subtext: `${categories.length} categories live`,
             tone: 'blue',
             icon: Boxes,
+            ctaLabel: 'View Now →',
+            onClick: () => onNavigateTab('retail'),
           },
         ]}
       />
@@ -216,11 +270,9 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
               <TrendingUp className="w-4 h-4 text-[#7C3AED]" />
               <h2 className="text-sm font-bold text-[#1F1638]">Sales Overview</h2>
             </div>
-            {latestPt && (
-              <span className="px-2.5 py-1 rounded-lg bg-[#7C3AED] text-white text-[11px] font-bold tabular-nums">
-                {formatPrice(latestPt.grossSalesInr, currency)}
-              </span>
-            )}
+            <span className="px-2.5 py-1 rounded-lg bg-[#7C3AED] text-white text-[11px] font-bold tabular-nums">
+              {formatPrice(totalOrderRevenue, currency)}
+            </span>
           </div>
 
           <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto" role="img" aria-label="Sales Overview Curve">
@@ -267,18 +319,18 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
             <h2 className="text-sm font-bold text-[#1F1638]">Recent Orders</h2>
             <button
               type="button"
-              onClick={() => onNavigateTab('orders')}
+              onClick={onOpenPendingOrders}
               className="text-xs font-semibold text-[#7C3AED] hover:underline"
             >
-              View All →
+              View Now →
             </button>
           </div>
           {recentOrders.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-6 text-xs text-[#6B5F86]">
-              <p>No live orders synced yet.</p>
+              <p>No real orders placed yet (0 pending).</p>
               <button
                 type="button"
-                onClick={() => onNavigateTab('orders')}
+                onClick={onOpenPendingOrders}
                 className="mt-2 px-3 py-1.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] font-semibold"
               >
                 Open Orders Queue
@@ -294,9 +346,11 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
                   className="w-full p-2.5 rounded-xl bg-[#FAF8FF] hover:bg-[#F3EEFE] border border-[#EFEAFD] flex items-center justify-between gap-2 text-left transition-colors"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#1F1638] truncate">#{o.id}</p>
+                    <p className="text-xs font-bold text-[#1F1638] truncate">
+                      #{o.id} · {o.name}
+                    </p>
                     <p className="text-[11px] text-[#6B5F86] truncate">
-                      {o.name} · {formatPrice(o.total, currency)}
+                      {o.phone} · {formatPrice(o.total, currency)}
                     </p>
                   </div>
                   <span
@@ -318,7 +372,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
           )}
         </div>
 
-        {/* Purple Grow Your Business Promo Banner (Exact screenshot 14-23-27 match) */}
+        {/* Purple Grow Your Business Promo Banner */}
         <div className="lg:col-span-3 relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#3B0CA3] via-[#6D28D9] to-[#7C3AED] text-white p-5 shadow-md flex flex-col justify-between">
           <div className="relative z-10 space-y-2">
             <p className="text-sm font-bold leading-snug">
@@ -382,6 +436,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
                     men: 'men-section',
                     kids: 'kids-section',
                     kitchen: 'kitchen-section',
+                    wholesale: 'wholesale',
                   };
                   onNavigateTab(mapTab[dept.id] || 'catalogue');
                 }}
@@ -394,7 +449,9 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
                   className="w-10 h-10 rounded-lg object-cover mx-auto border border-[#EAE5FA]"
                 />
                 <p className="text-[11px] font-bold text-[#1F1638] truncate">{dept.name}</p>
-                <p className="text-[11px] font-bold text-[#7C3AED] tabular-nums">{dept.pct}%</p>
+                <p className="text-[11px] font-bold text-[#7C3AED] tabular-nums">
+                  {dept.id === 'wholesale' ? `${wholesaleProducts.length} lots` : `${dept.pct}%`}
+                </p>
               </button>
             ))}
           </div>
@@ -475,7 +532,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
 };
 
 // =========================================================================
-// 2. ORDERS MANAGEMENT VIEW (Matching screenshot 14-25-12)
+// 2. ORDERS MANAGEMENT VIEW
 // =========================================================================
 interface OrdersManagementViewProps {
   orders: OrderRecord[];
@@ -485,11 +542,17 @@ interface OrdersManagementViewProps {
   expandedOrderId: string | null;
   currency: CurrencyCode;
   orderStatuses: string[];
+  totalCustomersCount: number;
+  totalRevenueInr: number;
+  totalProductsCount: number;
+  onNavigateTab: (tab: AdminSectionTab) => void;
   onChangeStatusFilter: (val: string) => void;
   onChangeSearch: (val: string) => void;
   onSelectOrder: (id: string) => void;
   onRefreshOrders: () => void;
   onUpdateOrderStatus: (orderId: string, nextStatus: string) => void;
+  onDeleteOrder: (orderId: string) => void;
+  onMarkSmsSent: (orderId: string, smsMessage: string) => void;
 }
 
 export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
@@ -500,27 +563,36 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
   expandedOrderId,
   currency,
   orderStatuses,
+  totalCustomersCount,
+  totalRevenueInr,
+  totalProductsCount,
+  onNavigateTab,
   onChangeStatusFilter,
   onChangeSearch,
   onSelectOrder,
   onRefreshOrders,
   onUpdateOrderStatus,
+  onDeleteOrder,
+  onMarkSmsSent,
 }) => {
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((o) => {
       if (orderStatusFilter !== 'ALL' && o.status !== orderStatusFilter) return false;
       if (!q) return true;
-      return `${o.id} ${o.name} ${o.phone} ${o.city} ${o.email}`.toLowerCase().includes(q);
+      return `${o.id} ${o.name} ${o.phone} ${o.city} ${o.email} ${o.addr}`.toLowerCase().includes(q);
     });
   }, [orders, orderStatusFilter, orderSearch]);
+
+  const pendingOrders = useMemo(
+    () => orders.filter((o) => o.status === 'Pending'),
+    [orders],
+  );
 
   const selectedOrder =
     filteredOrders.find((o) => o.id === expandedOrderId) || filteredOrders[0] || null;
 
-  const pendingCount = orders.filter((o) => o.status === 'Pending').length;
-  const shippedCount = orders.filter((o) => o.status === 'Shipped').length;
-  const deliveredCount = orders.filter((o) => o.status === 'Delivered').length;
+  const pendingCount = pendingOrders.length;
 
   return (
     <div className="space-y-5">
@@ -528,7 +600,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
         <div>
           <h1 className="text-2xl font-bold text-[#1F1638]">Orders Management</h1>
           <p className="text-xs text-[#6B5F86]">
-            Track customer orders, update fulfillment statuses &amp; print shipping invoices
+            Pending orders, full buyer address, WhatsApp, Email, Phone &amp; Auto-SMS dispatch
           </p>
         </div>
 
@@ -542,14 +614,172 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
         </button>
       </div>
 
+      {/* Interactive Drilldown Summary Cards (Total Customers / Total Revenue / Total Product + Pending) */}
       <AdminKpiStrip
         items={[
-          { label: 'Total Orders', value: String(orders.length), subtext: 'All time cloud synced', tone: 'violet', icon: ShoppingBag },
-          { label: 'Pending Orders', value: String(pendingCount), subtext: 'Awaiting confirmation', tone: 'amber', icon: Clock },
-          { label: 'Shipped Orders', value: String(shippedCount), subtext: 'In transit', tone: 'blue', icon: Truck },
-          { label: 'Delivered Orders', value: String(deliveredCount), subtext: 'Fulfilled cleanly', tone: 'emerald', icon: PackageCheck },
+          {
+            label: 'Pending Orders',
+            value: String(pendingCount),
+            subtext: `${orders.length} total real orders`,
+            tone: 'amber',
+            icon: Clock,
+            ctaLabel: 'View Pending →',
+            onClick: () => onChangeStatusFilter('Pending'),
+          },
+          {
+            label: 'Total Customer',
+            value: String(totalCustomersCount),
+            subtext: 'Buyers list & details',
+            tone: 'emerald',
+            icon: Users,
+            ctaLabel: 'View List →',
+            onClick: () => onNavigateTab('customers'),
+          },
+          {
+            label: 'Total Revenue',
+            value: formatPrice(totalRevenueInr, currency),
+            subtext: 'Live order revenue',
+            tone: 'violet',
+            icon: IndianRupee,
+            ctaLabel: 'View Details →',
+            onClick: () => onNavigateTab('sales'),
+          },
+          {
+            label: 'Total Product',
+            value: String(totalProductsCount),
+            subtext: 'Complete product list',
+            tone: 'blue',
+            icon: Boxes,
+            ctaLabel: 'View List →',
+            onClick: () => onNavigateTab('retail'),
+          },
         ]}
       />
+
+      {/* Pending Orders Automatic Contact & SMS Queue */}
+      {pendingOrders.length > 0 && (
+        <section className="bg-white border border-[#DDD2FA] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0EBFC] pb-3">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-600" />
+              <h2 className="text-sm font-bold text-[#1F1638]">
+                Pending Orders — Customer Details &amp; Auto-SMS ({pendingOrders.length})
+              </h2>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+              Auto-SMS &amp; WhatsApp Enabled
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {pendingOrders.map((o) => {
+              const smsText = o.smsMessage || buildOrderSmsText(o);
+              const fullAddress = [o.addr, o.city, o.state, o.pin ? `- ${o.pin}` : '']
+                .filter(Boolean)
+                .join(', ')
+                .replace(', - ', ' - ');
+              return (
+                <div
+                  key={o.id}
+                  className="p-4 rounded-2xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-2.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-mono font-bold text-[#5B21B6]">#{o.id}</p>
+                      <p className="font-bold text-sm text-[#1F1638]">{o.name}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-mono font-bold text-[#1F1638] text-sm">
+                        {formatPrice(o.total, currency)}
+                      </p>
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        {o.status}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-[#4E426B]">
+                    <span className="font-semibold text-[#1F1638]">Address: </span>
+                    {fullAddress} ({o.region})
+                  </p>
+
+                  {o.selectedCourier && (
+                    <p className="text-[11px] text-[#5B21B6] font-semibold">
+                      Courier: {o.selectedCourier}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1">
+                    <a
+                      href={`tel:${o.phone}`}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E5DCFA] text-[#1F1638] font-mono text-[11px] flex items-center gap-1.5 truncate hover:border-[#7C3AED]"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-[#7C3AED] shrink-0" />
+                      <span className="truncate">{o.phone}</span>
+                    </a>
+                    <a
+                      href={buildWhatsAppUrl(
+                        o.phone,
+                        `Hello ${o.name}, your ZAVRA order #${o.id} is received (${o.status}).`,
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-[11px] flex items-center gap-1.5 truncate hover:bg-emerald-100"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">WA: {o.phone}</span>
+                    </a>
+                    <a
+                      href={`mailto:${o.email}`}
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-[11px] flex items-center gap-1.5 truncate hover:bg-blue-100"
+                    >
+                      <Mail className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{o.email}</span>
+                    </a>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white border border-[#E5DCFA] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#1F1638]">
+                        Automatic Customer SMS
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        {o.smsSent !== false ? 'SMS Auto-Dispatched' : 'Ready to Send'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#6B5F86] leading-relaxed">{smsText}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a
+                        href={buildOrderSmsUrl(o.phone, smsText)}
+                        onClick={() => onMarkSmsSent(o.id, smsText)}
+                        className="px-3 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Send SMS Now</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateOrderStatus(o.id, 'Confirmed')}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                      >
+                        Confirm Order
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteOrder(o.id)}
+                        className="ml-auto px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8 bg-white border border-[#EAE5FA] rounded-2xl shadow-xs overflow-hidden">
@@ -564,7 +794,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                     orderStatusFilter === st ? 'bg-[#7C3AED] text-white' : 'text-[#5B21B6]'
                   }`}
                 >
-                  {st === 'ALL' ? 'All Orders' : st}
+                  {st === 'ALL' ? `All Orders (${orders.length})` : st === 'Pending' ? `Pending (${pendingCount})` : st}
                 </button>
               ))}
             </div>
@@ -583,7 +813,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
 
           {filteredOrders.length === 0 ? (
             <div className="p-10 text-center text-xs text-[#6B5F86]">
-              No customer orders found for this filter. Orders placed on www.zavra.in appear automatically here.
+              No real orders found for this filter yet (0 orders). Live orders placed on www.zavra.in appear automatically here with customer address, WhatsApp, Email, Phone, and Auto-SMS.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -591,7 +821,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                 <thead>
                   <tr className="bg-[#FAF8FF] border-b border-[#F0EBFC] text-[#6B5F86] text-[11px] font-semibold">
                     <th className="py-3 px-4">Order ID</th>
-                    <th className="py-3 px-3">Customer</th>
+                    <th className="py-3 px-3">Customer &amp; Contact</th>
                     <th className="py-3 px-3">Date</th>
                     <th className="py-3 px-3 text-right">Amount</th>
                     <th className="py-3 px-3">Status</th>
@@ -611,7 +841,10 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                       <td className="py-3 px-3">
                         <p className="font-semibold text-[#1F1638]">{o.name}</p>
                         <p className="text-[11px] text-[#6B5F86]">
-                          {o.city}, {o.state}
+                          {o.addr}, {o.city}, {o.state}
+                        </p>
+                        <p className="text-[10px] font-mono text-[#5B21B6]">
+                          {o.phone} · {o.email}
                         </p>
                       </td>
                       <td className="py-3 px-3 text-[#6B5F86] tabular-nums">
@@ -635,18 +868,31 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                           {o.status}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectOrder(o.id);
-                          }}
-                          className="p-1.5 rounded-lg bg-[#7C3AED] text-white"
-                          aria-label={`Inspect order ${o.id}`}
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectOrder(o.id);
+                            }}
+                            className="p-1.5 rounded-lg bg-[#7C3AED] text-white"
+                            aria-label={`Inspect order ${o.id}`}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteOrder(o.id);
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-500 text-white"
+                            aria-label={`Delete order ${o.id}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -674,13 +920,25 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
 
           {selectedOrder ? (
             <div className="space-y-4">
-              <div className="p-3.5 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-1">
+              <div className="p-3.5 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-1.5">
                 <p className="font-mono font-bold text-[#5B21B6]">#{selectedOrder.id}</p>
                 <p className="font-bold text-sm text-[#1F1638]">{selectedOrder.name}</p>
-                <p className="text-[#6B5F86]">{selectedOrder.phone} · {selectedOrder.email}</p>
-                <p className="text-[#4E426B] pt-1">
-                  {selectedOrder.addr}, {selectedOrder.city}, {selectedOrder.state} - {selectedOrder.pin}
+                <p className="text-[#4E426B]">
+                  {selectedOrder.addr}, {selectedOrder.city}, {selectedOrder.state} - {selectedOrder.pin} ({selectedOrder.region})
                 </p>
+                <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
+                  <a href={`tel:${selectedOrder.phone}`} className="font-mono text-[#5B21B6] font-semibold underline">
+                    Phone: {selectedOrder.phone}
+                  </a>
+                  <a href={`mailto:${selectedOrder.email}`} className="text-blue-700 font-semibold underline">
+                    Email: {selectedOrder.email}
+                  </a>
+                </div>
+                {selectedOrder.selectedCourier && (
+                  <p className="text-[11px] font-semibold text-emerald-700">
+                    Courier: {selectedOrder.selectedCourier}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -705,7 +963,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                 </div>
               </div>
 
-              <div className="border-t border-[#F0EBFC] pt-3 space-y-2">
+              <div className="border-t border-[#F0EBFC] pt-3 space-y-2.5">
                 <div className="flex justify-between font-bold text-sm text-[#1F1638]">
                   <span>Total ({selectedOrder.pay})</span>
                   <span className="font-mono text-[#5B21B6]">
@@ -729,22 +987,42 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                   </select>
                 </div>
 
-                <a
-                  href={buildWhatsAppUrl(
-                    `Hello ${selectedOrder.name}, update regarding your ZAVRA order #${selectedOrder.id} (Status: ${selectedOrder.status}).`,
-                    selectedOrder.phone,
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center justify-center gap-1.5"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Message Client on WhatsApp</span>
-                </a>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={buildWhatsAppUrl(
+                      selectedOrder.phone,
+                      `Hello ${selectedOrder.name}, update regarding your ZAVRA order #${selectedOrder.id} (Status: ${selectedOrder.status}).`,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>WhatsApp</span>
+                  </a>
+                  <a
+                    href={buildOrderSmsUrl(
+                      selectedOrder.phone,
+                      selectedOrder.smsMessage || buildOrderSmsText(selectedOrder),
+                    )}
+                    onClick={() =>
+                      onMarkSmsSent(
+                        selectedOrder.id,
+                        selectedOrder.smsMessage || buildOrderSmsText(selectedOrder),
+                      )
+                    }
+                    className="h-9 px-3 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>Send SMS</span>
+                  </a>
+                </div>
               </div>
             </div>
           ) : (
-            <p className="text-[#6B5F86]">Select an order to inspect full breakdown and invoice actions.</p>
+            <p className="text-[#6B5F86]">
+              No order selected. Placed orders on www.zavra.in will appear here automatically.
+            </p>
           )}
         </aside>
       </div>
@@ -975,33 +1253,50 @@ export const WebsiteSettingsView: React.FC<WebsiteSettingsViewProps> = ({
           )}
 
           {subTab === 'features' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(
-                [
-                  ['featShop', 'Enable Online Shopping Checkout'],
-                  ['featWish', 'Enable Customer Wishlist'],
-                  ['featChat', 'Enable WhatsApp Concierge'],
-                  ['featGuest', 'Allow Guest Checkout'],
-                  ['featOffers', 'Show Top Promotional Ribbon'],
-                  ['featNotif', 'Send Order Confirmation Notifications'],
-                  ['returnsOn', 'Allow Self-Service Return Requests'],
-                ] as const
-              ).map(([key, label]) => (
-                <label
-                  key={key}
-                  className="p-3.5 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] flex items-center justify-between cursor-pointer"
-                >
-                  <span className="font-semibold text-[#1F1638]">{label}</span>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settingsForm[key])}
-                    onChange={(e) =>
-                      onChangeForm((f) => ({ ...f, [key]: e.target.checked }))
-                    }
-                    className="w-4 h-4 accent-[#7C3AED]"
-                  />
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(
+                  [
+                    ['featShop', 'Enable Online Shopping Checkout'],
+                    ['featWish', 'Enable Customer Wishlist'],
+                    ['featChat', 'Enable WhatsApp Concierge'],
+                    ['featGuest', 'Allow Guest Checkout'],
+                    ['featOffers', 'Show Top Promotional Ribbon'],
+                    ['featNotif', 'Send Order Confirmation Notifications'],
+                    ['autoSmsOnOrder', 'Auto-Send SMS Confirmation on Checkout'],
+                    ['returnsOn', 'Allow Self-Service Return Requests'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="p-3.5 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="font-semibold text-[#1F1638]">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settingsForm[key])}
+                      onChange={(e) =>
+                        onChangeForm((f) => ({ ...f, [key]: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#7C3AED]"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">
+                  Auto-SMS Gateway Webhook URL (Optional — e.g. Fast2SMS / MSG91 / Twilio)
                 </label>
-              ))}
+                <input
+                  type="url"
+                  value={settingsForm.smsWebhookUrl || ''}
+                  onChange={(e) =>
+                    onChangeForm((f) => ({ ...f, smsWebhookUrl: e.target.value }))
+                  }
+                  placeholder="https://your-sms-webhook.example/send"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-mono"
+                />
+              </div>
             </div>
           )}
 

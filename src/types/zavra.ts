@@ -164,6 +164,10 @@ export interface OrderRecord {
   ship: number;
   ts: number;
   region?: 'India' | 'International';
+  selectedCourier?: string;
+  smsSent?: boolean;
+  smsMessage?: string;
+  smsSentAt?: number;
   items: {
     pid: string;
     n: string;
@@ -193,6 +197,8 @@ export interface SiteConfig {
   featGuest: boolean;
   featOffers: boolean;
   featNotif: boolean;
+  autoSmsOnOrder?: boolean;
+  smsWebhookUrl?: string;
   gstin?: string;
   legalBusinessName?: string;
   announcementText?: string;
@@ -358,7 +364,9 @@ export interface CustomerSummary {
   name: string;
   email: string;
   phone: string;
+  whatsapp: string;
   location: string;
+  address: string;
   totalOrders: number;
   totalSpentInr: number;
   lastOrderTs: number;

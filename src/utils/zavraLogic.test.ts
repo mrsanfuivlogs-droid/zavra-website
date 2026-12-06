@@ -19,6 +19,10 @@ import {
   validateCheckoutForm,
   withBase,
   computeDepartmentStats,
+  normalizeStoreCategories,
+  pickCheapestDeliveryPartner,
+  buildOrderSmsText,
+  buildOrderSmsUrl,
 } from './zavraLogic';
 import {
   computeCouponStatusCounts,
@@ -524,3 +528,119 @@ test('filterReturns, filterSupportTickets, and computeCouponStatusCounts work ac
   assert.equal(couponCounts.total, INITIAL_COUPONS.length);
   assert.equal(couponCounts.active + couponCounts.expired + couponCounts.paused, couponCounts.total);
 });
+
+test('normalizeStoreCategories enforces the exact 5 canonical categories including Wholesale and Bulk Orders', () => {
+  const normalized = normalizeStoreCategories([
+    { id: 'women', n: 'Women Old', subs: ['Sarees', 'Kurtis'] },
+    { id: 'men', n: 'Mens', subs: ['Shirts'] },
+    { id: 'kids', n: 'Kids Wear', subs: ['Toys'] },
+    { id: 'kitchen', n: 'Kitchen', subs: ['Decor'] },
+  ]);
+
+  assert.equal(normalized.length, 5);
+  assert.deepEqual(
+    normalized.map((c) => c.n),
+    ['Women', 'Men', 'Toys', 'Kitchen Equipment Decoration', 'Wholesale and Bulk Orders'],
+  );
+  assert.ok(normalized[4].subs.length > 0);
+});
+
+test('pickCheapestDeliveryPartner picks cheapest active National and International Post Office / Dak couriers', () => {
+  const partners = [
+    {
+      id: 'dp-bluedart',
+      name: 'Blue Dart',
+      region: 'India' as const,
+      code: 'BD',
+      baseRateInr: 130,
+      freeThresholdInr: 4999,
+      etaDays: '1-3 Days',
+      codSupported: true,
+      trackingUrlTemplate: '',
+      zones: 'India',
+      active: true,
+    },
+    {
+      id: 'dp-postoffice-in',
+      name: 'Post Office / Dak',
+      region: 'India' as const,
+      code: 'DAK-IN',
+      baseRateInr: 45,
+      freeThresholdInr: 1499,
+      etaDays: '3-6 Days',
+      codSupported: true,
+      trackingUrlTemplate: '',
+      zones: 'India',
+      active: true,
+    },
+    {
+      id: 'dp-dhl',
+      name: 'DHL Express',
+      region: 'International' as const,
+      code: 'DHL',
+      baseRateInr: 2400,
+      freeThresholdInr: 33500,
+      etaDays: '3-6 Days',
+      codSupported: false,
+      trackingUrlTemplate: '',
+      zones: 'Global',
+      active: true,
+    },
+    {
+      id: 'dp-postoffice-intl',
+      name: 'Post Office / Dak International',
+      region: 'International' as const,
+      code: 'DAK-INTL',
+      baseRateInr: 950,
+      freeThresholdInr: 18000,
+      etaDays: '7-12 Days',
+      codSupported: false,
+      trackingUrlTemplate: '',
+      zones: 'Global',
+      active: true,
+    },
+  ];
+
+  const cheapestIndia = pickCheapestDeliveryPartner(partners, false);
+  assert.equal(cheapestIndia?.id, 'dp-postoffice-in');
+  assert.equal(cheapestIndia?.baseRateInr, 45);
+
+  const cheapestIntl = pickCheapestDeliveryPartner(partners, true);
+  assert.equal(cheapestIntl?.id, 'dp-postoffice-intl');
+  assert.equal(cheapestIntl?.baseRateInr, 950);
+});
+
+test('buildOrderSmsText and buildOrderSmsUrl compose automatic customer SMS links', () => {
+  const text = buildOrderSmsText({
+    id: 'ZV202601',
+    name: 'Ananya Sen',
+    total: 2499,
+    status: 'Pending',
+    selectedCourier: 'Post Office / Dak',
+  });
+  assert.ok(text.includes('ZV202601'));
+  assert.ok(text.includes('Ananya Sen'));
+  assert.ok(text.includes('2,499'));
+  assert.ok(text.includes('Post Office / Dak'));
+
+  const url = buildOrderSmsUrl('+91 98765 43210', text);
+  assert.ok(url.startsWith('sms:+919876543210?body='));
+});
+
+test('validateCheckoutForm allows international online payment under $400 while blocking COD under $400', () => {
+  const intlInput = {
+    name: 'Zara Khan',
+    phone: '+971501234567',
+    address: 'Downtown',
+    city: 'Dubai',
+    state: 'Dubai',
+    pincode: '00000',
+    isInternational: true,
+  };
+  assert.equal(
+    validateCheckoutForm(intlInput, 5000, 'cod'),
+    'Minimum Cash on Delivery order for international customers is $400.',
+  );
+  assert.equal(validateCheckoutForm(intlInput, 5000, 'international'), null);
+});
+

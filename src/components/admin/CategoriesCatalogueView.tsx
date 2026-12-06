@@ -474,8 +474,9 @@ export const CategoriesCatalogueView: React.FC<CategoriesCatalogueViewProps> = (
 
           {/* Visual Category Grid */}
           {filteredGroups.map((grp) => {
-            const isCore = ['women', 'men', 'kids', 'kitchen'].includes(grp.id);
-            const deptProducts = subProductCounts.get(grp.id) || 0;
+            const isCore = ['women', 'men', 'kids', 'kitchen', 'wholesale'].includes(grp.id);
+            const catProducts = products.filter((p) => p.c === grp.id);
+            const deptProducts = catProducts.length;
             return (
               <div
                 key={grp.id}
@@ -556,7 +557,11 @@ export const CategoriesCatalogueView: React.FC<CategoriesCatalogueViewProps> = (
                           <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFEAFD]">
                             <button
                               type="button"
-                              onClick={() => onNavigate(`s-${grp.id}-${slugify(sub)}`)}
+                              onClick={() =>
+                                grp.id === 'wholesale'
+                                  ? onNavigate('wholesale')
+                                  : onNavigate(`s-${grp.id}-${slugify(sub)}`)
+                              }
                               className="flex-1 h-8 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1"
                             >
                               <Eye className="w-3 h-3" />
@@ -574,6 +579,44 @@ export const CategoriesCatalogueView: React.FC<CategoriesCatalogueViewProps> = (
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {catProducts.length > 0 && (
+                  <div className="pt-3 border-t border-[#F0EBFC] space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#1F1638]">
+                        Visible Product List ({catProducts.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`c-${grp.id}`)}
+                        className="text-[11px] font-semibold text-[#7C3AED] hover:underline"
+                      >
+                        Open {grp.n} on Storefront →
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      {catProducts.slice(0, 8).map((p) => (
+                        <div
+                          key={p.id}
+                          className="p-2 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA] flex items-center gap-2.5 text-xs"
+                        >
+                          <img
+                            src={withBase(p.imgs?.[0] || '/assets/zavra/look_1_sarees.jpg')}
+                            alt={p.n}
+                            referrerPolicy="no-referrer"
+                            className="w-9 h-9 rounded-lg object-cover border border-[#EAE5FA] shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-[#1F1638] truncate">{p.n}</p>
+                            <p className="text-[10px] text-[#5B21B6] font-mono tabular-nums">
+                              ₹{Number(p.p || 0).toLocaleString('en-IN')} · {p.s}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

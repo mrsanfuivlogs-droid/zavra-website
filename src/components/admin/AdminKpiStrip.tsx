@@ -9,6 +9,8 @@ export interface KpiCardItem {
   subtext?: string;
   tone: KpiTone;
   icon: LucideIcon;
+  onClick?: () => void;
+  ctaLabel?: string;
 }
 
 const TONE_MAP: Record<
@@ -52,21 +54,18 @@ interface AdminKpiStripProps {
 
 export const AdminKpiStrip: React.FC<AdminKpiStripProps> = ({ items }) => {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
       {items.map((item) => {
         const tone = TONE_MAP[item.tone];
         const Icon = item.icon;
-        return (
-          <div
-            key={item.label}
-            className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 shadow-xs ${tone.card}`}
-          >
+        const inner = (
+          <>
             {/* Subtle Sparkline Curve Backdrop */}
             <svg
               viewBox="0 0 120 44"
               fill="none"
               aria-hidden="true"
-              className="absolute right-0 bottom-0 w-28 h-12 opacity-20 pointer-events-none"
+              className="absolute right-0 bottom-0 w-20 h-9 sm:w-28 sm:h-12 opacity-20 pointer-events-none"
             >
               <path
                 d="M4 38 C 28 36, 36 18, 60 22 C 84 26, 94 8, 118 6 L 118 44 L 4 44 Z"
@@ -80,26 +79,59 @@ export const AdminKpiStrip: React.FC<AdminKpiStripProps> = ({ items }) => {
               />
             </svg>
 
-            <div className="relative z-10 flex items-center gap-3.5">
+            <div className="relative z-10 flex items-center gap-2.5 sm:gap-3.5">
               <div
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-md shrink-0 ${tone.iconBox}`}
+                className={`w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex items-center justify-center shadow-md shrink-0 ${tone.iconBox}`}
               >
-                <Icon className="w-6 h-6" />
+                <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-[#4E426B] truncate">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs font-semibold text-[#4E426B] leading-snug">
                   {item.label}
                 </p>
-                <p className="mt-0.5 text-xl sm:text-2xl font-bold text-[#1F1638] tabular-nums tracking-tight truncate">
+                <p className="mt-0.5 text-base sm:text-2xl font-bold text-[#1F1638] tabular-nums tracking-tight truncate">
                   {item.value}
                 </p>
-                {item.subtext && (
-                  <p className={`mt-0.5 text-[11px] font-semibold truncate ${tone.sub}`}>
-                    {item.subtext}
-                  </p>
+                {(item.subtext || item.ctaLabel) && (
+                  <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
+                    {item.subtext ? (
+                      <p className={`text-[10px] sm:text-[11px] font-semibold truncate ${tone.sub}`}>
+                        {item.subtext}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    {item.ctaLabel && (
+                      <span className={`text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0 underline ${tone.sub}`}>
+                        {item.ctaLabel}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
+          </>
+        );
+
+        if (item.onClick) {
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.onClick}
+              className={`relative overflow-hidden rounded-2xl border p-3 sm:p-5 shadow-xs text-left w-full transition-all hover:shadow-md hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] cursor-pointer ${tone.card}`}
+            >
+              {inner}
+            </button>
+          );
+        }
+
+        return (
+          <div
+            key={item.label}
+            className={`relative overflow-hidden rounded-2xl border p-3 sm:p-5 shadow-xs ${tone.card}`}
+          >
+            {inner}
           </div>
         );
       })}

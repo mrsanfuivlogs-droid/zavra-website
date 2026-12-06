@@ -1,8 +1,11 @@
 import type {
   CartEntry,
+  CategoryGroup,
   CheckoutFormInput,
   CurrencyCode,
+  DeliveryPartner,
   HeroSlide,
+  OrderRecord,
   Product,
   WholesaleBanner,
   WholesaleProduct,
@@ -165,6 +168,7 @@ export function calculateCartTotals(
 export function validateCheckoutForm(
   input: CheckoutFormInput,
   subtotalInr: number,
+  paymentMethod?: string,
 ): string | null {
   if (!input.name.trim()) return 'Please enter your full name.';
   const phone = input.phone.trim();
@@ -182,7 +186,7 @@ export function validateCheckoutForm(
   } else if (!/^\d{6}$/.test(pin)) {
     return 'Please enter a valid 6-digit pincode.';
   }
-  if (input.isInternational) {
+  if (input.isInternational && (!paymentMethod || paymentMethod === 'cod')) {
     const minInr = INTL_FREE_THRESHOLD_USD / CURRENCY_RATES.USD;
     if (subtotalInr < minInr) {
       return 'Minimum Cash on Delivery order for international customers is $400.';
@@ -496,3 +500,87 @@ export function computeDepartmentStats(
     subCategoryCounts,
   };
 }
+
+export const CANONICAL_CATEGORY_NAMES: Record<string, string> = {
+  women: 'Women',
+  men: 'Men',
+  kids: 'Toys',
+  kitchen: 'Kitchen Equipment Decoration',
+  wholesale: 'Wholesale and Bulk Orders',
+};
+
+export const WHOLESALE_DEFAULT_SUBS: string[] = [
+  'Saree Bulk Lots',
+  'Kurti Sets Bulk',
+  'Lehenga & Bridal Lots',
+  'Men Shirts & Kurta Lots',
+  'Toys & Baby Bulk Packs',
+  'Kitchen Equipment Bulk',
+  'Home Decor Bulk Lots',
+];
+
+export function normalizeStoreCategories(categories: CategoryGroup[]): CategoryGroup[] {
+  const byId = new Map<string, CategoryGroup>();
+  const extra: CategoryGroup[] = [];
+
+  for (const raw of categories) {
+    if (!raw || !raw.id) continue;
+    const canonicalName = CANONICAL_CATEGORY_NAMES[raw.id];
+    const normalized: CategoryGroup = {
+      ...raw,
+      n: canonicalName || raw.n,
+      subs: Array.isArray(raw.subs) ? raw.subs : [],
+      active: raw.active !== false,
+    };
+    if (canonicalName) {
+      byId.set(raw.id, normalized);
+    } else {
+      extra.push(normalized);
+    }
+  }
+
+  const orderedIds = ['women', 'men', 'kids', 'kitchen', 'wholesale'] as const;
+  const result: CategoryGroup[] = [];
+  for (const id of orderedIds) {
+    const existing = byId.get(id);
+    if (existing) {
+      if (id === 'wholesale' && existing.subs.length === 0) {
+        result.push({ ...existing, subs: [...WHOLESALE_DEFAULT_SUBS] });
+      } else {
+        result.push(existing);
+      }
+    } else if (id === 'wholesale') {
+      result.push({
+        id: 'wholesale',
+        n: CANONICAL_CATEGORY_NAMES.wholesale,
+        subs: [...WHOLESALE_DEFAULT_SUBS],
+        active: true,
+      });
+    }
+  }
+
+  return [...result, ...extra];
+}
+
+export function pickCheapestDeliveryPartner(
+  partners: DeliveryPartner[],
+  isInternational: boolean,
+): DeliveryPartner | null {
+  const targetRegion = isInternational ? 'International' : 'India';
+  const eligible = partners.filter((p) => p.active && p.region === targetRegion);
+  if (eligible.length === 0) return null;
+  return [...eligible].sort((a, b) => Number(a.baseRateInr || 0) - Number(b.baseRateInr || 0))[0];
+}
+
+export function buildOrderSmsText(
+  order: Pick<OrderRecord, 'id' | 'name' | 'total' | 'status' | 'selectedCourier'>,
+): string {
+  const courierNote = order.selectedCourier ? ` via ${order.selectedCourier}` : '';
+  return `ZAVRA: Hi ${order.name}, your order #${order.id} (₹${Number(order.total || 0).toLocaleString('en-IN')}) is ${order.status || 'Pending'}${courierNote}. Track at www.zavra.in`;
+}
+
+export function buildOrderSmsUrl(phoneDigits: string, message: string): string {
+  const cleanDigits = String(phoneDigits || '').replace(/[^\d+]/g, '');
+  return `sms:${cleanDigits}?body=${encodeURIComponent(message)}`;
+}
+

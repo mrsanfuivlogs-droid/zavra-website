@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import type {
+  CategoryGroup,
   CurrencyCode,
   HeroSlide,
   HomeSection,
   Product,
+  WholesaleProduct,
 } from '../types/zavra';
 import {
   BABY_KIDS_SHOWCASE_CARDS,
+  BRAND_IMAGES,
   CURATED_EDITS,
   KITCHEN_DECOR_SHOWCASE_CARDS,
   LADIES_CIRCLE_CATEGORIES,
@@ -17,14 +20,17 @@ import {
   TOP_STORY_STRIP,
   WESTERN_COUTURE_SHOWCASE,
   WESTERN_COUTURE_SUBCATEGORIES,
+  WHOLESALE_DEF_IMGS,
 } from '../data/zavraCatalog';
-import { formatPrice, slugify } from '../utils/zavraLogic';
+import { formatPrice, slugify, withBase } from '../utils/zavraLogic';
 import { ProductCard } from './ProductCard';
 
 interface HomePageProps {
   heroSlides: HeroSlide[];
   homeSections: HomeSection[];
   products: Product[];
+  categories?: CategoryGroup[];
+  wholesaleProducts?: WholesaleProduct[];
   currency: CurrencyCode;
   wishlist: string[];
   onToggleWishlist: (id: string) => void;
@@ -36,6 +42,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   heroSlides,
   homeSections,
   products,
+  categories = [],
+  wholesaleProducts = [],
   currency,
   wishlist,
   onToggleWishlist,
@@ -46,9 +54,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [activeCatalogueTab, setActiveCatalogueTab] = useState<string>(
     homeSections[0]?.id || 'women-catalogue',
   );
-  const [activeProductTab, setActiveProductTab] = useState<
-    'women' | 'men' | 'kids' | 'kitchen'
-  >('women');
+  const [activeProductTab, setActiveProductTab] = useState<string>('women');
 
   useEffect(() => {
     if (heroSlides.length <= 1) return;
@@ -69,6 +75,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     homeSections.find((s) => s.id === activeCatalogueTab) || homeSections[0];
 
   const featuredProducts = React.useMemo(() => {
+    if (activeProductTab === 'all') return products.slice(0, 12);
     return products.filter((p) => p.c === activeProductTab).slice(0, 8);
   }, [products, activeProductTab]);
 
@@ -861,8 +868,80 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* 9. Featured Demo & Live Products Preview (Ladies, Men, Baby, Kitchen & Decor) */}
+      {/* 9. Categories & Live Product List (All 5 Categories Identical to Admin Panel) */}
       <section className="max-w-[1380px] mx-auto px-4 sm:px-8 py-12 border-t border-[#E8E1D9]">
+        {categories.length > 0 && (
+          <div className="mb-10">
+            <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.24em] text-[#B83B22] font-semibold mb-1">
+                  All Departments
+                </p>
+                <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#151311]">
+                  Shop by Category
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('cats')}
+                className="text-xs font-semibold uppercase tracking-[0.16em] text-[#B83B22] hover:underline"
+              >
+                View All Categories →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+              {categories.map((cat) => {
+                const count =
+                  cat.id === 'wholesale'
+                    ? wholesaleProducts.length
+                    : products.filter((p) => p.c === cat.id).length;
+                const fallbackImg =
+                  cat.id === 'men'
+                    ? BRAND_IMAGES.menKurtaPunjabi
+                    : cat.id === 'kids'
+                      ? BRAND_IMAGES.babyToysPlushSolo
+                      : cat.id === 'kitchen'
+                        ? BRAND_IMAGES.kitchenDecorVasesSolo
+                        : cat.id === 'wholesale'
+                          ? BRAND_IMAGES.wholesaleStayConnected
+                          : '/assets/zavra/look_1_sarees.jpg';
+                const img = withBase(
+                  cat.img ||
+                    products.find((p) => p.c === cat.id)?.imgs?.[0] ||
+                    fallbackImg,
+                );
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onNavigate(cat.id === 'wholesale' ? 'wholesale' : `c-${cat.id}`)}
+                    className="group rounded-xl overflow-hidden border border-[#E8E1D9] bg-[#FAF8F4] hover:border-[#B83B22] text-left transition-all"
+                  >
+                    <div className="aspect-[4/3] overflow-hidden bg-[#F4EFE6]">
+                      <img
+                        src={img}
+                        alt={cat.n}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                      />
+                    </div>
+                    <div className="p-3">
+                      <p className="font-serif text-base font-semibold text-[#151311] truncate">
+                        {cat.n}
+                      </p>
+                      <p className="text-[11px] text-[#6B6259] tabular-nums mt-0.5">
+                        {count} {cat.id === 'wholesale' ? 'Bulk Lots' : 'Products'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
             <p className="text-[11px] uppercase tracking-[0.24em] text-[#B83B22] font-semibold mb-1">
@@ -874,14 +953,18 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-            {(
-              [
-                ['women', 'Ladies'],
-                ['men', "Men's"],
-                ['kids', 'Baby & Kids'],
-                ['kitchen', 'Kitchen & Decor'],
-              ] as const
-            ).map(([key, label]) => (
+            {[
+              ['all', 'All Products'],
+              ...(categories.length > 0
+                ? categories.map((c) => [c.id, c.n] as [string, string])
+                : ([
+                    ['women', 'Women'],
+                    ['men', 'Men'],
+                    ['kids', 'Toys'],
+                    ['kitchen', 'Kitchen Equipment Decoration'],
+                    ['wholesale', 'Wholesale and Bulk Orders'],
+                  ] as [string, string][])),
+            ].map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -898,28 +981,82 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
-          {featuredProducts.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              currency={currency}
-              isWishlisted={wishlist.includes(product.id)}
-              onToggleWishlist={onToggleWishlist}
-              onBuyNow={onBuyNow}
-              onOpen={(id) => onNavigate(`p-${id}`)}
-            />
-          ))}
-        </div>
+        {activeProductTab === 'wholesale' ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+            {wholesaleProducts.slice(0, 8).map((lot) => {
+              const img = withBase(
+                lot.imgs?.[0] || WHOLESALE_DEF_IMGS[lot.cat] || '/assets/zavra/look_1_sarees.jpg',
+              );
+              return (
+                <button
+                  key={lot.id}
+                  type="button"
+                  onClick={() => onNavigate(`wp-${lot.id}`)}
+                  className="group bg-white border border-[#E8E1D9] hover:border-[#B83B22] rounded-xl overflow-hidden text-left transition-all flex flex-col"
+                >
+                  <div className="aspect-[3/4] bg-[#F4EFE6] overflow-hidden">
+                    <img
+                      src={img}
+                      alt={lot.name}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                    />
+                  </div>
+                  <div className="p-3.5 space-y-1">
+                    <p className="text-[10px] uppercase tracking-wider text-[#7E22CE] font-semibold">
+                      MOQ {lot.moq} {lot.unit || 'pcs'}
+                    </p>
+                    <p className="font-serif text-base font-medium text-[#151311] line-clamp-1">
+                      {lot.name}
+                    </p>
+                    <p className="text-sm font-bold text-[#151311] tabular-nums">
+                      {formatPrice(lot.price, currency)} / {lot.unit || 'pc'}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+            {featuredProducts.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                currency={currency}
+                isWishlisted={wishlist.includes(product.id)}
+                onToggleWishlist={onToggleWishlist}
+                onBuyNow={onBuyNow}
+                onOpen={(id) => onNavigate(`p-${id}`)}
+              />
+            ))}
+          </div>
+        )}
 
-        <div className="mt-10 text-center">
+        <div className="mt-10 flex flex-wrap justify-center gap-3">
           <button
             type="button"
-            onClick={() => onNavigate(`c-${activeProductTab}`)}
+            onClick={() =>
+              onNavigate(
+                activeProductTab === 'wholesale'
+                  ? 'wholesale'
+                  : activeProductTab === 'all'
+                    ? 'all'
+                    : `c-${activeProductTab}`,
+              )
+            }
             className="inline-flex items-center gap-2 px-8 py-3 border border-[#151311] rounded-md text-[#151311] hover:bg-[#151311] hover:text-white text-xs font-semibold uppercase tracking-[0.16em] transition-colors"
           >
             <span>Explore Full Department</span>
             <ArrowRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('all')}
+            className="inline-flex items-center gap-2 px-8 py-3 bg-[#151311] text-white rounded-md hover:bg-[#2A2520] text-xs font-semibold uppercase tracking-[0.16em] transition-colors"
+          >
+            <span>View Full Product List ({products.length})</span>
           </button>
         </div>
       </section>

@@ -11,7 +11,7 @@ import type { CurrencyCode, OrderRecord, Product } from '../../types/zavra';
 import { formatPrice } from '../../utils/zavraLogic';
 import {
   buildCsvDownload,
-  buildSalesReportSeries,
+  buildLiveOrdersReportSeries,
   type SalesChannelFilter,
   type SalesTimeframe,
 } from '../../utils/adminAnalytics';
@@ -35,7 +35,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const report = useMemo(
-    () => buildSalesReportSeries(timeframe, channel, orders),
+    () => buildLiveOrdersReportSeries(timeframe, channel, orders),
     [timeframe, channel, orders],
   );
 

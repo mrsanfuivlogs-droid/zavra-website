@@ -61,15 +61,47 @@ export const Header: React.FC<HeaderProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [expandedCat, setExpandedCat] = useState<string | null>('women');
 
-  const topTabs = [
-    { label: 'Women', hash: 'c-women', dot: 'bg-[#BE185D]', activeCls: 'border-[#BE185D] text-[#BE185D] bg-[#FCE7F3]/70', hoverCls: 'text-[#9D174D] hover:bg-[#FCE7F3]/50' },
-    { label: 'Men', hash: 'c-men', dot: 'bg-[#1D4ED8]', activeCls: 'border-[#1D4ED8] text-[#1D4ED8] bg-[#DBEAFE]/70', hoverCls: 'text-[#1E40AF] hover:bg-[#DBEAFE]/50' },
-    { label: 'Baby & Kids', hash: 'c-kids', dot: 'bg-[#D97706]', activeCls: 'border-[#D97706] text-[#B45309] bg-[#FEF3C7]/80', hoverCls: 'text-[#B45309] hover:bg-[#FEF3C7]/60' },
-    { label: 'Kitchen Equipment', hash: 'c-kitchen', dot: 'bg-[#B83B22]', activeCls: 'border-[#B83B22] text-[#B83B22] bg-[#FFEDD5]/80', hoverCls: 'text-[#B83B22] hover:bg-[#FFEDD5]/60' },
-    { label: 'Viral Gadgets', hash: 's-kitchen-viral-gadgets', dot: 'bg-[#E11D48]', activeCls: 'border-[#E11D48] text-[#E11D48] bg-[#FFE4E6]/80', hoverCls: 'text-[#BE123C] hover:bg-[#FFE4E6]/60' },
-    { label: 'Home Decor', hash: 's-kitchen-home-decor', dot: 'bg-[#047857]', activeCls: 'border-[#047857] text-[#047857] bg-[#DCFCE7]/80', hoverCls: 'text-[#047857] hover:bg-[#DCFCE7]/60' },
-    { label: 'Bulk & Wholesale', hash: 'wholesale', dot: 'bg-[#7E22CE]', activeCls: 'border-[#7E22CE] text-[#7E22CE] bg-[#F3E8FF]/80', hoverCls: 'text-[#7E22CE] hover:bg-[#F3E8FF]/60' },
-  ];
+  const CATEGORY_TAB_STYLES: Record<string, { dot: string; activeCls: string; hoverCls: string }> = {
+    women: {
+      dot: 'bg-[#BE185D]',
+      activeCls: 'border-[#BE185D] text-[#BE185D] bg-[#FCE7F3]/70',
+      hoverCls: 'text-[#9D174D] hover:bg-[#FCE7F3]/50',
+    },
+    men: {
+      dot: 'bg-[#1D4ED8]',
+      activeCls: 'border-[#1D4ED8] text-[#1D4ED8] bg-[#DBEAFE]/70',
+      hoverCls: 'text-[#1E40AF] hover:bg-[#DBEAFE]/50',
+    },
+    kids: {
+      dot: 'bg-[#D97706]',
+      activeCls: 'border-[#D97706] text-[#B45309] bg-[#FEF3C7]/80',
+      hoverCls: 'text-[#B45309] hover:bg-[#FEF3C7]/60',
+    },
+    kitchen: {
+      dot: 'bg-[#B83B22]',
+      activeCls: 'border-[#B83B22] text-[#B83B22] bg-[#FFEDD5]/80',
+      hoverCls: 'text-[#B83B22] hover:bg-[#FFEDD5]/60',
+    },
+    wholesale: {
+      dot: 'bg-[#7E22CE]',
+      activeCls: 'border-[#7E22CE] text-[#7E22CE] bg-[#F3E8FF]/80',
+      hoverCls: 'text-[#7E22CE] hover:bg-[#F3E8FF]/60',
+    },
+  };
+
+  const topTabs = categories.map((cat) => {
+    const style = CATEGORY_TAB_STYLES[cat.id] || {
+      dot: 'bg-[#7C3AED]',
+      activeCls: 'border-[#7C3AED] text-[#5B21B6] bg-[#F5F0FF]',
+      hoverCls: 'text-[#5B21B6] hover:bg-[#F5F0FF]',
+    };
+    return {
+      id: cat.id,
+      label: cat.n,
+      hash: cat.id === 'wholesale' ? 'wholesale' : `c-${cat.id}`,
+      ...style,
+    };
+  });
 
   const handleLink = (hash: string) => {
     setDrawerOpen(false);
@@ -223,6 +255,7 @@ export const Header: React.FC<HeaderProps> = ({
                     currentHash.startsWith('s-women'))) ||
                 (tab.hash === 'c-men' && currentHash.startsWith('s-men')) ||
                 (tab.hash === 'c-kids' && currentHash.startsWith('s-kids')) ||
+                (tab.hash === 'c-kitchen' && currentHash.startsWith('s-kitchen')) ||
                 (tab.hash === 'wholesale' &&
                   (currentHash.startsWith('wc-') || currentHash.startsWith('wp-')));
 
@@ -333,7 +366,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="flex items-center justify-between py-3">
                       <button
                         type="button"
-                        onClick={() => handleLink(`c-${cat.id}`)}
+                        onClick={() => handleLink(cat.id === 'wholesale' ? 'wholesale' : `c-${cat.id}`)}
                         className="font-serif text-lg font-medium text-[#151311] text-left flex-1"
                       >
                         {cat.n}
@@ -358,7 +391,9 @@ export const Header: React.FC<HeaderProps> = ({
                             type="button"
                             onClick={() =>
                               handleLink(
-                                `s-${cat.id}-${sub.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
+                                cat.id === 'wholesale'
+                                  ? 'wholesale'
+                                  : `s-${cat.id}-${sub.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
                               )
                             }
                             className="text-left text-xs text-[#6B6259] hover:text-[#B83B22] py-1 truncate"

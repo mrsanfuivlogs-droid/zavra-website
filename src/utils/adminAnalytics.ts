@@ -16,6 +16,32 @@ import type {
 
 export const INITIAL_DELIVERY_PARTNERS: DeliveryPartner[] = [
   {
+    id: 'dp-postoffice-in',
+    name: 'Post Office / Dak (India Post Speed & Parcel)',
+    region: 'India',
+    code: 'DAK-IN',
+    baseRateInr: 45,
+    freeThresholdInr: 1499,
+    etaDays: '3-6 Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx?consignmentno={awb}',
+    zones: 'Pan-India Post Offices (1,55,000+ Pin Codes & Dak)',
+    active: true,
+  },
+  {
+    id: 'dp-shiprocket',
+    name: 'Shiprocket Aggregator',
+    region: 'India',
+    code: 'SR-MULTI',
+    baseRateInr: 85,
+    freeThresholdInr: 2999,
+    etaDays: '3-5 Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://shiprocket.co/tracking/{awb}',
+    zones: 'Pan-India Regional & Rural',
+    active: true,
+  },
+  {
     id: 'dp-delhivery',
     name: 'Delhivery Surface & Air',
     region: 'India',
@@ -42,29 +68,29 @@ export const INITIAL_DELIVERY_PARTNERS: DeliveryPartner[] = [
     active: true,
   },
   {
-    id: 'dp-shiprocket',
-    name: 'Shiprocket Aggregator',
-    region: 'India',
-    code: 'SR-MULTI',
-    baseRateInr: 85,
-    freeThresholdInr: 2999,
-    etaDays: '3-5 Days',
-    codSupported: true,
-    trackingUrlTemplate: 'https://shiprocket.co/tracking/{awb}',
-    zones: 'Pan-India Regional & Rural',
+    id: 'dp-postoffice-intl',
+    name: 'Post Office / Dak International (India Post Air Parcel)',
+    region: 'International',
+    code: 'DAK-INTL',
+    baseRateInr: 950,
+    freeThresholdInr: 18000,
+    etaDays: '7-12 Business Days',
+    codSupported: false,
+    trackingUrlTemplate: 'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx?consignmentno={awb}',
+    zones: '190+ Countries via International Dak',
     active: true,
   },
   {
-    id: 'dp-dhl',
-    name: 'DHL Express Worldwide',
+    id: 'dp-aramex',
+    name: 'Aramex GCC & Middle East',
     region: 'International',
-    code: 'DHL-EXP',
-    baseRateInr: 2400,
-    freeThresholdInr: 33500,
-    etaDays: '3-6 Business Days',
-    codSupported: false,
-    trackingUrlTemplate: 'https://www.dhl.com/global-en/home/tracking.html?tracking-id={awb}',
-    zones: 'USA, UK, UAE, EU, Singapore, Australia, Canada',
+    code: 'ARX-GCC',
+    baseRateInr: 1650,
+    freeThresholdInr: 28000,
+    etaDays: '3-5 Business Days',
+    codSupported: true,
+    trackingUrlTemplate: 'https://www.aramex.com/track/results?ShipmentNumber={awb}',
+    zones: 'UAE, Saudi Arabia, Qatar, Kuwait, Oman',
     active: true,
   },
   {
@@ -81,21 +107,47 @@ export const INITIAL_DELIVERY_PARTNERS: DeliveryPartner[] = [
     active: true,
   },
   {
-    id: 'dp-aramex',
-    name: 'Aramex GCC & Middle East',
+    id: 'dp-dhl',
+    name: 'DHL Express Worldwide',
     region: 'International',
-    code: 'ARX-GCC',
-    baseRateInr: 1650,
-    freeThresholdInr: 28000,
-    etaDays: '3-5 Business Days',
-    codSupported: true,
-    trackingUrlTemplate: 'https://www.aramex.com/track/results?ShipmentNumber={awb}',
-    zones: 'UAE, Saudi Arabia, Qatar, Kuwait, Oman',
+    code: 'DHL-EXP',
+    baseRateInr: 2400,
+    freeThresholdInr: 33500,
+    etaDays: '3-6 Business Days',
+    codSupported: false,
+    trackingUrlTemplate: 'https://www.dhl.com/global-en/home/tracking.html?tracking-id={awb}',
+    zones: 'USA, UK, UAE, EU, Singapore, Australia, Canada',
     active: true,
   },
 ];
 
 export const INITIAL_PAYMENT_GATEWAYS: PaymentGatewayConfig[] = [
+  {
+    id: 'pg-national-partner',
+    name: 'National Payment Partner (UPI / Cards / NetBanking / COD)',
+    provider: 'Razorpay',
+    region: 'India',
+    mode: 'Live',
+    publicKey: 'zavra_national_live',
+    merchantId: 'ZAVRA_NATIONAL_IN',
+    feePercent: 1.5,
+    currencies: 'INR',
+    settlementCycle: 'T+1 Business Day',
+    active: true,
+  },
+  {
+    id: 'pg-international-partner',
+    name: 'International Payment Partner (Global Cards / PayPal / Apple Pay / Wire)',
+    provider: 'Stripe',
+    region: 'International',
+    mode: 'Live',
+    publicKey: 'zavra_international_live',
+    merchantId: 'ZAVRA_INTERNATIONAL',
+    feePercent: 2.9,
+    currencies: 'USD, EUR, GBP, AED, SGD, AUD, CAD',
+    settlementCycle: 'T+3 Business Days',
+    active: true,
+  },
   {
     id: 'pg-razorpay-in',
     name: 'Razorpay India (UPI / Cards / Netbanking)',
@@ -175,6 +227,34 @@ export const INITIAL_PAYMENT_GATEWAYS: PaymentGatewayConfig[] = [
     active: true,
   },
 ];
+
+export function mergeRequiredLogisticsDefaults(
+  partners: DeliveryPartner[],
+  gateways: PaymentGatewayConfig[],
+): {
+  deliveryPartners: DeliveryPartner[];
+  paymentGateways: PaymentGatewayConfig[];
+} {
+  const requiredPartners = INITIAL_DELIVERY_PARTNERS.filter(
+    (dp) => dp.id === 'dp-postoffice-in' || dp.id === 'dp-postoffice-intl',
+  );
+  const existingPartnerIds = new Set(partners.map((p) => p.id));
+  const mergedPartners = [
+    ...requiredPartners.filter((dp) => !existingPartnerIds.has(dp.id)),
+    ...partners,
+  ].sort((a, b) => Number(a.baseRateInr || 0) - Number(b.baseRateInr || 0));
+
+  const requiredGateways = INITIAL_PAYMENT_GATEWAYS.filter(
+    (pg) => pg.id === 'pg-national-partner' || pg.id === 'pg-international-partner',
+  );
+  const existingGatewayIds = new Set(gateways.map((g) => g.id));
+  const mergedGateways = [
+    ...requiredGateways.filter((pg) => !existingGatewayIds.has(pg.id)),
+    ...gateways,
+  ];
+
+  return { deliveryPartners: mergedPartners, paymentGateways: mergedGateways };
+}
 
 export const INITIAL_COUPONS: CouponCode[] = [
   {
@@ -537,6 +617,80 @@ export function buildSalesReportSeries(
   };
 }
 
+export function buildLiveOrdersReportSeries(
+  timeframe: SalesTimeframe,
+  channel: SalesChannelFilter,
+  liveOrders: OrderRecord[] = [],
+  nowMs = Date.now(),
+): {
+  points: SalesTimePoint[];
+  totalGrossInr: number;
+  totalNetInr: number;
+  totalOrders: number;
+  avgOrderValueInr: number;
+} {
+  const labelsMap: Record<SalesTimeframe, string[]> = {
+    '7d': ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', 'Yesterday', 'Today'],
+    '30d': ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4'],
+    '90d': ['Month 1', 'Month 2', 'Month 3'],
+    '12m': ['Q1', 'Q2', 'Q3', 'Q4'],
+  };
+
+  const labels = labelsMap[timeframe];
+  const dayMs = 24 * 60 * 60 * 1000;
+  const spanDays = timeframe === '7d' ? 7 : timeframe === '30d' ? 28 : timeframe === '90d' ? 90 : 365;
+  const startMs = nowMs - spanDays * dayMs;
+  const bucketSpan = (spanDays * dayMs) / labels.length;
+
+  const points: SalesTimePoint[] = labels.map((label) => ({
+    label,
+    grossSalesInr: 0,
+    netRevenueInr: 0,
+    indiaSalesInr: 0,
+    intlSalesInr: 0,
+    ordersCount: 0,
+  }));
+
+  const validOrders = liveOrders.filter((o) => {
+    if (String(o.status || '').toLowerCase() === 'cancelled') return false;
+    const isIntl = o.region === 'International' || String(o.pay || '').toLowerCase().includes('intl') || String(o.pay || '').toLowerCase().includes('international');
+    const isWholesale = String(o.id || '').startsWith('WS') || (o.items || []).some((i) => i.cat === 'wholesale');
+    if (channel === 'india' && isIntl) return false;
+    if (channel === 'international' && !isIntl) return false;
+    if (channel === 'wholesale' && !isWholesale) return false;
+    return true;
+  });
+
+  for (const ord of validOrders) {
+    const ts = Number(ord.ts || nowMs);
+    const idx =
+      ts < startMs
+        ? 0
+        : Math.min(points.length - 1, Math.max(0, Math.floor((ts - startMs) / bucketSpan)));
+    const amt = Number(ord.total || 0);
+    const isIntl = ord.region === 'International' || String(ord.pay || '').toLowerCase().includes('intl') || String(ord.pay || '').toLowerCase().includes('international');
+    const pt = points[idx];
+    pt.grossSalesInr += amt;
+    pt.netRevenueInr += Math.round(amt * 0.94);
+    if (isIntl) pt.intlSalesInr += amt;
+    else pt.indiaSalesInr += amt;
+    pt.ordersCount += 1;
+  }
+
+  const totalGrossInr = points.reduce((s, p) => s + p.grossSalesInr, 0);
+  const totalNetInr = points.reduce((s, p) => s + p.netRevenueInr, 0);
+  const totalOrders = points.reduce((s, p) => s + p.ordersCount, 0);
+  const avgOrderValueInr = totalOrders > 0 ? Math.round(totalGrossInr / totalOrders) : 0;
+
+  return {
+    points,
+    totalGrossInr,
+    totalNetInr,
+    totalOrders,
+    avgOrderValueInr,
+  };
+}
+
 export function computeGstSummary(
   settlements: GstSettlementRecord[],
   products: Product[],
@@ -802,20 +956,31 @@ export function deriveCustomersFromOrders(
     const existing = byKey.get(key);
     const amount = String(ord.status || '').toLowerCase() === 'cancelled' ? 0 : Number(ord.total || 0);
     const location = [ord.city, ord.state].filter(Boolean).join(', ') || 'India';
+    const fullAddress =
+      [ord.addr, ord.city, ord.state, ord.pin ? `- ${ord.pin}` : '']
+        .filter(Boolean)
+        .join(', ')
+        .replace(', - ', ' - ') || location;
     const ts = Number(ord.ts || 0);
 
     if (existing) {
       existing.totalOrders += 1;
       existing.totalSpentInr += amount;
-      if (ts > existing.lastOrderTs) existing.lastOrderTs = ts;
-      if (!existing.email && cleanEmail) existing.email = cleanEmail;
+      if (ts > existing.lastOrderTs) {
+        existing.lastOrderTs = ts;
+        if (fullAddress) existing.address = fullAddress;
+      }
+      if ((!existing.email || existing.email === '—') && cleanEmail) existing.email = cleanEmail;
+      if ((!existing.whatsapp || existing.whatsapp === '—') && cleanPhone) existing.whatsapp = cleanPhone;
     } else {
       byKey.set(key, {
         id: key,
         name: ord.name || 'ZAVRA Client',
         email: cleanEmail || '—',
         phone: cleanPhone || '—',
+        whatsapp: cleanPhone || '—',
         location,
+        address: fullAddress,
         totalOrders: 1,
         totalSpentInr: amount,
         lastOrderTs: ts,

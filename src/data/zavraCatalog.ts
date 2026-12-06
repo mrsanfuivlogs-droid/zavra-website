@@ -149,7 +149,7 @@ export const HERO_SLIDES: HeroSlide[] = [
 export const INITIAL_CATEGORIES: CategoryGroup[] = [
   {
     id: 'women',
-    n: "Women's Fashion",
+    n: 'Women',
     subs: [
       'Sarees',
       'Kurtis',
@@ -174,7 +174,7 @@ export const INITIAL_CATEGORIES: CategoryGroup[] = [
   },
   {
     id: 'men',
-    n: "Men's Fashion",
+    n: 'Men',
     subs: [
       'Shirts',
       'T-Shirts',
@@ -194,22 +194,22 @@ export const INITIAL_CATEGORIES: CategoryGroup[] = [
   },
   {
     id: 'kids',
-    n: 'Kids, Toys & Games',
+    n: 'Toys',
     subs: [
-      'Boys Fashion',
-      'Girls Fashion',
-      'Baby Wear',
       'Toys',
       'Educational Toys',
       'Cars & Vehicles',
       'Outdoor Games',
       'Board Games',
+      'Boys Fashion',
+      'Girls Fashion',
+      'Baby Wear',
       'Baby Accessories',
     ],
   },
   {
     id: 'kitchen',
-    n: 'Kitchen Equipment & Home',
+    n: 'Kitchen Equipment Decoration',
     subs: [
       'Viral Gadgets',
       'Cookware',
@@ -220,6 +220,19 @@ export const INITIAL_CATEGORIES: CategoryGroup[] = [
       'Bedsheets',
       'Furniture',
       'Cleaning Products',
+    ],
+  },
+  {
+    id: 'wholesale',
+    n: 'Wholesale and Bulk Orders',
+    subs: [
+      'Saree Bulk Lots',
+      'Kurti Sets Bulk',
+      'Lehenga & Bridal Lots',
+      'Men Shirts & Kurta Lots',
+      'Toys & Baby Bulk Packs',
+      'Kitchen Equipment Bulk',
+      'Home Decor Bulk Lots',
     ],
   },
 ];

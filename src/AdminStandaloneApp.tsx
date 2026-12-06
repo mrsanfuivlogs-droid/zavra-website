@@ -22,6 +22,7 @@ import {
   loadLiveStore,
   subscribeAuth,
 } from './services/firebaseService';
+import { normalizeStoreCategories } from './utils/zavraLogic';
 import { AdminPage } from './components/AdminPage';
 
 const ADMIN_CATALOG_CACHE_KEY = 'zv_admin_catalog_overrides_v1';
@@ -68,7 +69,7 @@ export default function AdminStandaloneApp() {
     readCatalogCache('products', INITIAL_PRODUCTS),
   );
   const [categories, setCategories] = useState<CategoryGroup[]>(() =>
-    readCatalogCache('categories', INITIAL_CATEGORIES),
+    normalizeStoreCategories(readCatalogCache('categories', INITIAL_CATEGORIES)),
   );
   const [homeSections, setHomeSections] = useState<HomeSection[]>(() =>
     readCatalogCache('homeSections', DEFAULT_HOME_SECTIONS),
@@ -97,7 +98,7 @@ export default function AdminStandaloneApp() {
     const snap = await loadLiveStore();
     if (snap.fromFirebase) {
       setProducts(snap.products);
-      setCategories(snap.categories);
+      setCategories(normalizeStoreCategories(snap.categories));
       setHomeSections(snap.homeSections);
       setHeroSlides(snap.heroSlides);
       setWholesaleProducts(snap.wholesaleProducts);
@@ -114,7 +115,9 @@ export default function AdminStandaloneApp() {
       if (!active) return;
       if (snap.fromFirebase) {
         setProducts((prev) => (prev.length > INITIAL_PRODUCTS.length ? prev : snap.products));
-        setCategories((prev) => (prev.length > INITIAL_CATEGORIES.length ? prev : snap.categories));
+        setCategories((prev) =>
+          normalizeStoreCategories(prev.length > INITIAL_CATEGORIES.length ? prev : snap.categories),
+        );
         setHomeSections(snap.homeSections);
         setHeroSlides(snap.heroSlides);
         setWholesaleProducts(snap.wholesaleProducts);
