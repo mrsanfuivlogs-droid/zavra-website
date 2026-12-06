@@ -22,7 +22,7 @@ import {
   loadLiveStore,
   subscribeAuth,
 } from './services/firebaseService';
-import { normalizeStoreCategories } from './utils/zavraLogic';
+import { mergeLocalCatalogOverrides, normalizeStoreCategories } from './utils/zavraLogic';
 import { AdminPage } from './components/AdminPage';
 
 const ADMIN_CATALOG_CACHE_KEY = 'zv_admin_catalog_overrides_v1';
@@ -97,11 +97,11 @@ export default function AdminStandaloneApp() {
   const refreshStore = async () => {
     const snap = await loadLiveStore();
     if (snap.fromFirebase) {
-      setProducts(snap.products);
+      setProducts((prev) => mergeLocalCatalogOverrides(snap.products, prev, 'local-'));
       setCategories(normalizeStoreCategories(snap.categories));
       setHomeSections(snap.homeSections);
       setHeroSlides(snap.heroSlides);
-      setWholesaleProducts(snap.wholesaleProducts);
+      setWholesaleProducts((prev) => mergeLocalCatalogOverrides(snap.wholesaleProducts, prev, 'wp_'));
       setWholesaleBanners(snap.wholesaleBanners);
       setWholesaleCatImages(snap.wholesaleCatImages);
       setSiteConfig(snap.siteConfig);
@@ -114,13 +114,13 @@ export default function AdminStandaloneApp() {
     loadLiveStore().then((snap) => {
       if (!active) return;
       if (snap.fromFirebase) {
-        setProducts((prev) => (prev.length > INITIAL_PRODUCTS.length ? prev : snap.products));
+        setProducts((prev) => mergeLocalCatalogOverrides(snap.products, prev, 'local-'));
         setCategories((prev) =>
           normalizeStoreCategories(prev.length > INITIAL_CATEGORIES.length ? prev : snap.categories),
         );
         setHomeSections(snap.homeSections);
         setHeroSlides(snap.heroSlides);
-        setWholesaleProducts(snap.wholesaleProducts);
+        setWholesaleProducts((prev) => mergeLocalCatalogOverrides(snap.wholesaleProducts, prev, 'wp_'));
         setWholesaleBanners(snap.wholesaleBanners);
         setWholesaleCatImages(snap.wholesaleCatImages);
         setSiteConfig(snap.siteConfig);

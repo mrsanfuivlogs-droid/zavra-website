@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   BarChart3,
   Bell,
   Boxes,
@@ -10,8 +12,10 @@ import {
   Crown,
   Edit3,
   ExternalLink,
+  Film,
   FolderTree,
   Headphones,
+  Image as ImageIcon,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -26,10 +30,13 @@ import {
   Settings,
   ShoppingBag,
   Sparkles,
+  Star,
   Tag,
+  Trash2,
   Upload,
   User as UserIcon,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -86,11 +93,14 @@ import {
   readLocalLiveOrders,
 } from '../services/firebaseService';
 import {
+  appendUniqueMedia,
   buildOrderSmsText,
   computeAdminSummary,
   discountPercent,
   formatPrice,
+  getSubcategoriesForDepartment,
   parseCsvList,
+  parseMediaVideoSource,
   slugify,
   validateAdminProductForm,
   validateAdminWholesaleForm,
@@ -188,7 +198,7 @@ function writeLocalJson<T>(key: string, val: T): void {
   }
 }
 
-async function compressImageFile(file: File, maxWidth = 900, quality = 0.78): Promise<string> {
+async function compressImageFile(file: File, maxWidth = 820, quality = 0.76): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file'));
@@ -214,6 +224,20 @@ async function compressImageFile(file: File, maxWidth = 900, quality = 0.78): Pr
       };
       img.src = String(reader.result || '');
     };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function readVideoFileAsDataUrl(file: File, maxBytes = 8 * 1024 * 1024): Promise<string> {
+  if (file.size > maxBytes) {
+    throw new Error(
+      `Video "${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Keep uploaded clips under 8 MB or paste a YouTube / MP4 video URL.`,
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Could not read video "${file.name}".`));
+    reader.onload = () => resolve(String(reader.result || ''));
     reader.readAsDataURL(file);
   });
 }
@@ -440,10 +464,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     care: '',
     madein: 'India',
     status: 'Active',
-    img: '',
-    extraImgs: '',
+    imgs: [] as string[],
+    videos: [] as string[],
     desc: '',
   });
+  const [retailPhotoUrlInput, setRetailPhotoUrlInput] = useState('');
+  const [retailVideoUrlInput, setRetailVideoUrlInput] = useState('');
+  const [retailCustomSubMode, setRetailCustomSubMode] = useState(false);
 
   // Wholesale Products filters & editor
   const [wsSearch, setWsSearch] = useState('');
@@ -467,9 +494,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     mfg: 'ZAVRA Atelier Surat',
     madein: 'India',
     on: true,
-    img: '',
+    imgs: [] as string[],
+    videos: [] as string[],
     desc: '',
   });
+  const [wsPhotoUrlInput, setWsPhotoUrlInput] = useState('');
+  const [wsVideoUrlInput, setWsVideoUrlInput] = useState('');
 
   // Banners & Slides state
   const [slideEditorOpen, setSlideEditorOpen] = useState(false);
@@ -585,14 +615,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   // --- Retail CRUD handlers ---
-  const openNewRetailModal = (defaultDept?: string) => {
+  const openNewRetailModal = (defaultDept?: string, defaultSubCat?: string) => {
     setRetailEditingId(null);
     setRetailFormError(null);
     const defaultGrp = defaultDept || categories[0]?.id || 'women';
+    const subs = getSubcategoriesForDepartment(categories, products, defaultGrp);
+    const initialSub =
+      defaultSubCat && defaultSubCat !== 'ALL' ? defaultSubCat : subs[0] || 'Sarees';
+    setRetailCustomSubMode(Boolean(initialSub && !subs.includes(initialSub)));
+    setRetailPhotoUrlInput('');
+    setRetailVideoUrlInput('');
     setRetailForm({
       name: '',
       grp: defaultGrp,
-      cat: categories.find((c) => c.id === defaultGrp)?.subs[0] || 'Sarees',
+      cat: initialSub,
       price: '1999',
       old: '2999',
       fixedPrice: false,
@@ -608,8 +644,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       care: 'Dry Clean Recommended',
       madein: 'India',
       status: 'Active',
-      img: '',
-      extraImgs: '',
+      imgs: [],
+      videos: [],
       desc: '',
     });
     setRetailEditorOpen(true);
@@ -618,17 +654,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const openEditRetailModal = (p: Product) => {
     setRetailEditingId(p.id);
     setRetailFormError(null);
-    const primary = p.imgs?.[0] || '';
-    const extras = (p.imgs || []).slice(1).join(', ');
+    const grp = p.c || 'women';
+    const sub = p.s || 'Sarees';
+    const subs = getSubcategoriesForDepartment(categories, products, grp);
+    setRetailCustomSubMode(Boolean(sub && !subs.includes(sub)));
+    setRetailPhotoUrlInput('');
+    setRetailVideoUrlInput('');
     setRetailForm({
       name: p.n,
-      grp: p.c || 'women',
-      cat: p.s || 'Sarees',
+      grp,
+      cat: sub,
       price: String(p.p),
       old: String(p.m || p.p),
       fixedPrice: Boolean(p.fixedPrice),
       gstRate: String(p.gstRate ?? 5),
-      hsnCode: p.hsnCode || (p.c === 'kitchen' ? '7323' : '6204'),
+      hsnCode: p.hsnCode || (grp === 'kitchen' ? '7323' : '6204'),
       stock: String(p.st ?? 10),
       sku: p.sku || '',
       brand: p.brand || 'ZAVRA',
@@ -639,8 +679,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       care: p.care || '',
       madein: p.orig || 'India',
       status: p.status || 'Active',
-      img: primary,
-      extraImgs: extras,
+      imgs: Array.isArray(p.imgs) ? [...p.imgs] : [],
+      videos: Array.isArray(p.videos) ? [...p.videos] : [],
       desc: p.desc || '',
     });
     setRetailEditorOpen(true);
@@ -670,12 +710,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
     const sizes = parseCsvList(retailForm.sizes);
     const colors = parseCsvList(retailForm.colors);
-    const extras = parseCsvList(retailForm.extraImgs);
-    const gallery = [retailForm.img.trim(), ...extras].filter(Boolean);
+    const gallery = appendUniqueMedia(
+      retailForm.imgs,
+      retailPhotoUrlInput.trim() ? [retailPhotoUrlInput.trim()] : [],
+    );
     const resolvedGallery =
       gallery.length > 0
         ? gallery
         : [IM_MAP[`${retailForm.grp}|${retailForm.cat}`]?.[0] || '/assets/zavra/look_1_sarees.jpg'];
+    const resolvedVideos = appendUniqueMedia(
+      retailForm.videos,
+      retailVideoUrlInput.trim() ? [retailVideoUrlInput.trim()] : [],
+    );
+
+    const trimmedGrp = retailForm.grp.trim();
+    const trimmedSub = retailForm.cat.trim();
+
+    // Ensure any newly entered custom subcategory is registered in the category list too
+    if (trimmedSub) {
+      onUpdateCategories((prev) =>
+        prev.map((c) => {
+          if (c.id !== trimmedGrp) return c;
+          const exists = c.subs.some((s) => s.toLowerCase() === trimmedSub.toLowerCase());
+          return exists ? c : { ...c, subs: [...c.subs, trimmedSub] };
+        }),
+      );
+    }
 
     let finalId = retailEditingId || `local-${Date.now()}`;
     let syncedCloud = false;
@@ -685,14 +745,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         const cloudId = await adminSaveProduct({
           id: retailEditingId || undefined,
           name: retailForm.name.trim(),
-          cat: retailForm.cat.trim(),
-          grp: retailForm.grp.trim(),
+          cat: trimmedSub,
+          grp: trimmedGrp,
           price,
           old: retailForm.fixedPrice ? price : old > price ? old : price,
           stock,
           desc: retailForm.desc.trim(),
           img: resolvedGallery[0],
           imgs: resolvedGallery,
+          videos: resolvedVideos,
+          fixedPrice: retailForm.fixedPrice,
+          gstRate: Number(retailForm.gstRate) || 5,
+          hsnCode: retailForm.hsnCode.trim() || '6204',
           sku: retailForm.sku.trim() || `ZV-${Date.now().toString().slice(-6)}`,
           sizes: sizes.length ? sizes : ['S', 'M', 'L', 'XL'],
           colors: colors.length ? colors : ['Standard'],
@@ -715,8 +779,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
     const updatedProduct: Product = {
       id: finalId,
-      c: retailForm.grp.trim(),
-      s: retailForm.cat.trim(),
+      c: trimmedGrp,
+      s: trimmedSub,
       n: retailForm.name.trim(),
       m: retailForm.fixedPrice ? price : old > price ? old : price,
       p: price,
@@ -728,6 +792,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       cl: colors.length ? colors : ['Standard'],
       sku: retailForm.sku.trim() || `ZV-${Date.now().toString().slice(-6)}`,
       imgs: resolvedGallery,
+      videos: resolvedVideos,
       brand: retailForm.brand.trim() || 'ZAVRA',
       mat: retailForm.fabric.trim() || undefined,
       occ: retailForm.occ.trim() || undefined,
@@ -749,7 +814,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
     logActivity(
       retailEditingId ? 'Product Updated' : 'Product Added',
-      `${updatedProduct.n} (${updatedProduct.c}/${updatedProduct.s}) · ₹${updatedProduct.p}`,
+      `${updatedProduct.n} (${updatedProduct.c}/${updatedProduct.s}) · ₹${updatedProduct.p} · ${resolvedGallery.length} photo(s), ${resolvedVideos.length} video(s)`,
       'Product',
     );
     setRetailSaving(false);
@@ -775,6 +840,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           desc: p.desc || '',
           img: p.imgs?.[0] || '',
           imgs: p.imgs || [],
+          videos: p.videos || [],
+          fixedPrice: p.fixedPrice,
+          gstRate: p.gstRate,
+          hsnCode: p.hsnCode,
           sku: p.sku,
           sizes: p.sz,
           colors: p.cl,
@@ -812,6 +881,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           desc: target.desc || '',
           img: target.imgs?.[0] || '',
           imgs: target.imgs || [],
+          videos: target.videos || [],
+          fixedPrice: target.fixedPrice,
+          gstRate: target.gstRate,
+          hsnCode: target.hsnCode,
           sku: target.sku,
           sizes: target.sz,
           colors: target.cl,
@@ -923,6 +996,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const openNewWholesaleModal = () => {
     setWsEditingId(null);
     setWsFormError(null);
+    setWsPhotoUrlInput('');
+    setWsVideoUrlInput('');
     setWsForm({
       name: '',
       cat: wsCatFilter !== 'all' ? wsCatFilter : WHOLESALE_CATEGORIES[0]?.id || 'saree',
@@ -937,7 +1012,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       mfg: 'ZAVRA Atelier Surat',
       madein: 'India',
       on: true,
-      img: '',
+      imgs: [],
+      videos: [],
       desc: '',
     });
     setWsEditorOpen(true);
@@ -946,6 +1022,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const openEditWholesaleModal = (w: WholesaleProduct) => {
     setWsEditingId(w.id);
     setWsFormError(null);
+    setWsPhotoUrlInput('');
+    setWsVideoUrlInput('');
     setWsForm({
       name: w.name,
       cat: w.cat,
@@ -960,7 +1038,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       mfg: w.mfg || 'ZAVRA Atelier',
       madein: w.madein || 'India',
       on: w.on !== false,
-      img: w.imgs?.[0] || '',
+      imgs: Array.isArray(w.imgs) ? [...w.imgs] : [],
+      videos: Array.isArray(w.videos) ? [...w.videos] : [],
       desc: w.desc || '',
     });
     setWsEditorOpen(true);
@@ -985,7 +1064,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setWsSaving(true);
 
     const id = wsEditingId || `wp_${Date.now()}`;
-    const imgUrl = wsForm.img.trim() || WHOLESALE_DEF_IMGS[wsForm.cat] || '';
+    const gallery = appendUniqueMedia(
+      wsForm.imgs,
+      wsPhotoUrlInput.trim() ? [wsPhotoUrlInput.trim()] : [],
+    );
+    const fallbackImg = WHOLESALE_DEF_IMGS[wsForm.cat] || '';
+    const resolvedImgs = gallery.length > 0 ? gallery : fallbackImg ? [fallbackImg] : [];
+    const resolvedVideos = appendUniqueMedia(
+      wsForm.videos,
+      wsVideoUrlInput.trim() ? [wsVideoUrlInput.trim()] : [],
+    );
+
     const saved: WholesaleProduct = {
       id,
       name: wsForm.name.trim(),
@@ -1001,7 +1090,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       mfg: wsForm.mfg.trim(),
       madein: wsForm.madein.trim() || 'India',
       on: wsForm.on,
-      imgs: imgUrl ? [imgUrl] : [],
+      imgs: resolvedImgs,
+      videos: resolvedVideos,
       desc: wsForm.desc.trim(),
       ord: Date.now(),
     };
@@ -2071,6 +2161,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 if (firstPending) setExpandedOrderId(firstPending.id);
                 selectTab('orders');
               }}
+              onOpenNewProduct={(dept, subCat) => openNewRetailModal(dept, subCat)}
+              onEditProduct={openEditRetailModal}
+              onDeleteProduct={(p) => void handleDeleteRetailProduct(p)}
+              onToggleVisibility={(p) => void handleToggleProductVisibility(p)}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onInspectOrder={(orderId) => {
                 setOrderStatusFilter('ALL');
@@ -2102,7 +2196,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 setRetailStockFilter('all');
                 setRetailVisibilityFilter('all');
               }}
-              onOpenNewProduct={(dept) => openNewRetailModal(dept)}
+              onOpenNewProduct={(dept, subCat) => openNewRetailModal(dept, subCat)}
               onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onEditProduct={openEditRetailModal}
@@ -2130,7 +2224,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 setRetailStockFilter('all');
                 setRetailVisibilityFilter('all');
               }}
-              onOpenNewProduct={() => openNewRetailModal('women')}
+              onOpenNewProduct={(_dept, subCat) => openNewRetailModal('women', subCat)}
               onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onEditProduct={openEditRetailModal}
@@ -2158,7 +2252,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 setRetailStockFilter('all');
                 setRetailVisibilityFilter('all');
               }}
-              onOpenNewProduct={() => openNewRetailModal('men')}
+              onOpenNewProduct={(_dept, subCat) => openNewRetailModal('men', subCat)}
               onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onEditProduct={openEditRetailModal}
@@ -2186,7 +2280,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 setRetailStockFilter('all');
                 setRetailVisibilityFilter('all');
               }}
-              onOpenNewProduct={() => openNewRetailModal('kids')}
+              onOpenNewProduct={(_dept, subCat) => openNewRetailModal('kids', subCat)}
               onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onEditProduct={openEditRetailModal}
@@ -2214,7 +2308,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 setRetailStockFilter('all');
                 setRetailVisibilityFilter('all');
               }}
-              onOpenNewProduct={() => openNewRetailModal('kitchen')}
+              onOpenNewProduct={(_dept, subCat) => openNewRetailModal('kitchen', subCat)}
               onOpenBulkUpload={() => setRetailBulkModalOpen(true)}
               onInspectProduct={(p) => setInspectingProduct(p)}
               onEditProduct={openEditRetailModal}
@@ -2462,6 +2556,53 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               referrerPolicy="no-referrer"
               className="w-full h-72 object-cover object-top rounded-2xl border border-[#EAE5FA]"
             />
+            {inspectingProduct.imgs && inspectingProduct.imgs.length > 1 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold text-[#4E426B]">
+                  All Photos ({inspectingProduct.imgs.length})
+                </p>
+                <div className="grid grid-cols-5 gap-2">
+                  {inspectingProduct.imgs.map((imgUrl, idx) => (
+                    <img
+                      key={`${imgUrl.slice(0, 32)}-${idx}`}
+                      src={withBase(imgUrl)}
+                      alt={`${inspectingProduct.n} photo ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full aspect-square object-cover object-top rounded-lg border border-[#EAE5FA]"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+            {inspectingProduct.videos && inspectingProduct.videos.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold text-[#4E426B]">
+                  Product Videos ({inspectingProduct.videos.length})
+                </p>
+                <div className="space-y-2">
+                  {inspectingProduct.videos.map((vUrl, idx) => {
+                    const parsed = parseMediaVideoSource(vUrl);
+                    return parsed.embedUrl ? (
+                      <iframe
+                        key={`vid-${idx}`}
+                        src={parsed.embedUrl}
+                        title={`${inspectingProduct.n} video ${idx + 1}`}
+                        className="w-full aspect-video rounded-xl border border-[#EAE5FA]"
+                        allowFullScreen
+                      />
+                    ) : (
+                      <video
+                        key={`vid-${idx}`}
+                        src={withBase(parsed.url)}
+                        controls
+                        playsInline
+                        className="w-full max-h-48 rounded-xl border border-[#EAE5FA] bg-black"
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-full bg-[#F5F0FF] text-[#5B21B6] text-[11px] font-semibold capitalize">
@@ -2581,10 +2722,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     Main Category *
                   </label>
                   <select
+                    aria-label="Main Category"
                     value={retailForm.grp}
                     onChange={(e) => {
                       const nextGrp = e.target.value;
-                      const subs = categories.find((c) => c.id === nextGrp)?.subs || [];
+                      const subs = getSubcategoriesForDepartment(categories, products, nextGrp);
+                      setRetailCustomSubMode(false);
                       setRetailForm((f) => ({
                         ...f,
                         grp: nextGrp,
@@ -2603,22 +2746,41 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <div>
                   <label className="block font-semibold text-[#4E426B] mb-1">
-                    Subcategory *
+                    Subcategory * ({getSubcategoriesForDepartment(categories, products, retailForm.grp).length} available)
                   </label>
-                  <input
-                    type="text"
-                    required
-                    list="zavra-subcat-options"
-                    value={retailForm.cat}
-                    onChange={(e) => setRetailForm((f) => ({ ...f, cat: e.target.value }))}
-                    placeholder="Sarees, Kurtis, Shirts..."
+                  <select
+                    aria-label="Subcategory"
+                    required={!retailCustomSubMode}
+                    value={retailCustomSubMode ? '__custom__' : retailForm.cat}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      if (nextVal === '__custom__') {
+                        setRetailCustomSubMode(true);
+                        setRetailForm((f) => ({ ...f, cat: '' }));
+                      } else {
+                        setRetailCustomSubMode(false);
+                        setRetailForm((f) => ({ ...f, cat: nextVal }));
+                      }
+                    }}
                     className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
-                  />
-                  <datalist id="zavra-subcat-options">
-                    {(categories.find((g) => g.id === retailForm.grp)?.subs || []).map((s) => (
-                      <option key={s} value={s} />
+                  >
+                    {getSubcategoriesForDepartment(categories, products, retailForm.grp).map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
                     ))}
-                  </datalist>
+                    <option value="__custom__">+ Custom / New Subcategory...</option>
+                  </select>
+                  {retailCustomSubMode && (
+                    <input
+                      type="text"
+                      required
+                      value={retailForm.cat}
+                      onChange={(e) => setRetailForm((f) => ({ ...f, cat: e.target.value }))}
+                      placeholder="Type new subcategory name..."
+                      className="mt-2 w-full h-10 px-3 rounded-xl border border-[#7C3AED] bg-white"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -2764,39 +2926,288 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-2">
-                  <label className="block font-semibold text-[#4E426B]">
-                    Primary Image (Upload Photo or Paste URL)
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={retailForm.img}
-                      onChange={(e) => setRetailForm((f) => ({ ...f, img: e.target.value }))}
-                      placeholder="/assets/zavra/... or https://..."
-                      className="flex-1 min-w-[200px] h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
-                    />
-                    <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                {/* Multi-Photo Upload & Gallery Manager (5–6+ Angles / Unlimited) */}
+                <div className="sm:col-span-2 p-3.5 rounded-2xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-[#1F1638] flex items-center gap-1.5">
+                        <ImageIcon className="w-4 h-4 text-[#7C3AED]" />
+                        <span>Product Photos — Front, Back, Left, Right &amp; All Styles ({retailForm.imgs.length})</span>
+                      </p>
+                      <p className="text-[11px] text-[#6B5F86]">
+                        Select 5–6+ photos at once or upload more anytime. First photo is the main cover.
+                      </p>
+                    </div>
+                    <label className="h-9 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white inline-flex items-center gap-1.5 cursor-pointer font-semibold shadow-xs">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Photo</span>
+                      <span>Upload Photos (Multiple)</span>
                       <input
                         type="file"
                         accept="image/*"
+                        multiple
                         className="sr-only"
                         onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
+                          const files = Array.from(e.target.files || []);
+                          e.target.value = '';
+                          if (files.length === 0) return;
                           try {
-                            const dataUrl = await compressImageFile(file);
-                            setRetailForm((f) => ({ ...f, img: dataUrl }));
-                            onToast('Photo compressed & attached');
+                            const compressed: string[] = [];
+                            for (const file of files) {
+                              compressed.push(await compressImageFile(file));
+                            }
+                            setRetailForm((f) => ({
+                              ...f,
+                              imgs: appendUniqueMedia(f.imgs, compressed),
+                            }));
+                            onToast(`Added ${compressed.length} photo(s)`);
                           } catch {
-                            setRetailFormError('Could not read uploaded image.');
+                            setRetailFormError('Could not read one or more uploaded images.');
                           }
                         }}
                       />
                     </label>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={retailPhotoUrlInput}
+                      onChange={(e) => setRetailPhotoUrlInput(e.target.value)}
+                      placeholder="Paste photo URL (/assets/... or https://...) and click Add"
+                      className="flex-1 min-w-[200px] h-9 px-3 rounded-xl border border-[#E5DCFA] bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = retailPhotoUrlInput.trim();
+                        if (!url) return;
+                        setRetailForm((f) => ({
+                          ...f,
+                          imgs: appendUniqueMedia(f.imgs, [url]),
+                        }));
+                        setRetailPhotoUrlInput('');
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-white border border-[#E5DCFA] hover:border-[#7C3AED] text-[#5B21B6] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add URL</span>
+                    </button>
+                  </div>
+
+                  {retailForm.imgs.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {retailForm.imgs.map((imgUrl, idx) => (
+                        <div
+                          key={`${imgUrl.slice(0, 32)}-${idx}`}
+                          className={`rounded-xl border bg-white p-1.5 space-y-1.5 ${
+                            idx === 0 ? 'border-[#7C3AED] ring-1 ring-[#7C3AED]' : 'border-[#EAE5FA]'
+                          }`}
+                        >
+                          <div className="relative aspect-[3/4] rounded-lg overflow-hidden bg-[#FAF8FF]">
+                            <img
+                              src={withBase(imgUrl)}
+                              alt={`Product angle ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-top"
+                            />
+                            <span
+                              className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                idx === 0 ? 'bg-[#7C3AED] text-white' : 'bg-black/65 text-white'
+                              }`}
+                            >
+                              {idx === 0 ? 'Main · #1' : `Photo #${idx + 1}`}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove photo ${idx + 1}`}
+                              onClick={() =>
+                                setRetailForm((f) => ({
+                                  ...f,
+                                  imgs: f.imgs.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setRetailForm((f) => {
+                                  const copy = [...f.imgs];
+                                  const [picked] = copy.splice(idx, 1);
+                                  return { ...f, imgs: [picked, ...copy] };
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded bg-[#F5F0FF] text-[#5B21B6] font-semibold disabled:opacity-40 inline-flex items-center gap-0.5"
+                            >
+                              <Star className="w-2.5 h-2.5" />
+                              <span>Main</span>
+                            </button>
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                aria-label={`Move photo ${idx + 1} left`}
+                                disabled={idx === 0}
+                                onClick={() =>
+                                  setRetailForm((f) => {
+                                    const copy = [...f.imgs];
+                                    [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                    return { ...f, imgs: copy };
+                                  })
+                                }
+                                className="p-1 rounded border border-[#E5DCFA] disabled:opacity-35"
+                              >
+                                <ArrowLeft className="w-2.5 h-2.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Move photo ${idx + 1} right`}
+                                disabled={idx === retailForm.imgs.length - 1}
+                                onClick={() =>
+                                  setRetailForm((f) => {
+                                    const copy = [...f.imgs];
+                                    [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                                    return { ...f, imgs: copy };
+                                  })
+                                }
+                                className="p-1 rounded border border-[#E5DCFA] disabled:opacity-35"
+                              >
+                                <ArrowRight className="w-2.5 h-2.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#6B5F86] bg-white rounded-xl p-2.5 border border-dashed border-[#DDD2FA]">
+                      No custom photos added yet. Upload 5–6+ angles/styles at once or paste image URLs above.
+                    </p>
+                  )}
+                </div>
+
+                {/* Product Videos Upload & Links */}
+                <div className="sm:col-span-2 p-3.5 rounded-2xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-[#1F1638] flex items-center gap-1.5">
+                        <Film className="w-4 h-4 text-[#7C3AED]" />
+                        <span>Product Videos ({retailForm.videos.length})</span>
+                      </p>
+                      <p className="text-[11px] text-[#6B5F86]">
+                        Upload product showcase clips (MP4 / WebM up to 8 MB) or paste YouTube / video links.
+                      </p>
+                    </div>
+                    <label className="h-9 px-3.5 rounded-xl bg-white border border-[#E5DCFA] hover:border-[#7C3AED] text-[#5B21B6] inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Upload Video(s)</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        multiple
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const files = Array.from(e.target.files || []);
+                          e.target.value = '';
+                          if (files.length === 0) return;
+                          try {
+                            const dataUrls: string[] = [];
+                            for (const file of files) {
+                              dataUrls.push(await readVideoFileAsDataUrl(file));
+                            }
+                            setRetailForm((f) => ({
+                              ...f,
+                              videos: appendUniqueMedia(f.videos, dataUrls),
+                            }));
+                            onToast(`Added ${dataUrls.length} product video(s)`);
+                          } catch (errObj) {
+                            setRetailFormError(
+                              errObj instanceof Error
+                                ? errObj.message
+                                : 'Could not read uploaded video file.',
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={retailVideoUrlInput}
+                      onChange={(e) => setRetailVideoUrlInput(e.target.value)}
+                      placeholder="Paste MP4 or YouTube link (e.g. https://youtu.be/... or https://.../clip.mp4)"
+                      className="flex-1 min-w-[200px] h-9 px-3 rounded-xl border border-[#E5DCFA] bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = retailVideoUrlInput.trim();
+                        if (!url) return;
+                        setRetailForm((f) => ({
+                          ...f,
+                          videos: appendUniqueMedia(f.videos, [url]),
+                        }));
+                        setRetailVideoUrlInput('');
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-white border border-[#E5DCFA] hover:border-[#7C3AED] text-[#5B21B6] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Video URL</span>
+                    </button>
+                  </div>
+
+                  {retailForm.videos.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {retailForm.videos.map((vUrl, idx) => {
+                        const parsed = parseMediaVideoSource(vUrl);
+                        return (
+                          <div
+                            key={`${vUrl.slice(0, 32)}-${idx}`}
+                            className="p-2 rounded-xl bg-white border border-[#EAE5FA] space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-semibold text-[#5B21B6]">Video #{idx + 1}</span>
+                              <button
+                                type="button"
+                                aria-label={`Remove video ${idx + 1}`}
+                                onClick={() =>
+                                  setRetailForm((f) => ({
+                                    ...f,
+                                    videos: f.videos.filter((_, i) => i !== idx),
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold inline-flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                            {parsed.embedUrl ? (
+                              <iframe
+                                src={parsed.embedUrl}
+                                title={`Video preview ${idx + 1}`}
+                                className="w-full aspect-video rounded-lg border border-[#EAE5FA]"
+                                allowFullScreen
+                              />
+                            ) : (
+                              <video
+                                src={withBase(parsed.url)}
+                                controls
+                                playsInline
+                                className="w-full max-h-40 rounded-lg border border-[#EAE5FA] bg-black"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="sm:col-span-2">
@@ -3032,31 +3443,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-2">
-                  <label className="block font-semibold text-[#4E426B]">
-                    Lot Image (Upload Photo or URL)
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={wsForm.img}
-                      onChange={(e) => setWsForm((f) => ({ ...f, img: e.target.value }))}
-                      placeholder="Optional custom photo URL"
-                      className="flex-1 min-w-[200px] h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
-                    />
-                    <label className="h-10 px-3.5 rounded-xl bg-[#F5F0FF] text-[#5B21B6] inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <div className="sm:col-span-2 p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-bold text-[#1F1638]">
+                      Lot Photos — Multiple Angles ({wsForm.imgs.length})
+                    </label>
+                    <label className="h-9 px-3.5 rounded-xl bg-[#7C3AED] text-white inline-flex items-center gap-1.5 cursor-pointer font-semibold">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Photo</span>
+                      <span>Upload Photos</span>
                       <input
                         type="file"
                         accept="image/*"
+                        multiple
                         className="sr-only"
                         onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
+                          const files = Array.from(e.target.files || []);
+                          e.target.value = '';
+                          if (files.length === 0) return;
                           try {
-                            const dataUrl = await compressImageFile(file);
-                            setWsForm((f) => ({ ...f, img: dataUrl }));
+                            const compressed: string[] = [];
+                            for (const file of files) {
+                              compressed.push(await compressImageFile(file));
+                            }
+                            setWsForm((f) => ({
+                              ...f,
+                              imgs: appendUniqueMedia(f.imgs, compressed),
+                            }));
+                            onToast(`Added ${compressed.length} wholesale photo(s)`);
                           } catch {
                             setWsFormError('Could not read uploaded image.');
                           }
@@ -3064,6 +3477,133 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       />
                     </label>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={wsPhotoUrlInput}
+                      onChange={(e) => setWsPhotoUrlInput(e.target.value)}
+                      placeholder="Paste photo URL and click Add"
+                      className="flex-1 min-w-[200px] h-9 px-3 rounded-xl border border-[#E5DCFA] bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = wsPhotoUrlInput.trim();
+                        if (!url) return;
+                        setWsForm((f) => ({ ...f, imgs: appendUniqueMedia(f.imgs, [url]) }));
+                        setWsPhotoUrlInput('');
+                      }}
+                      className="h-9 px-3 rounded-xl bg-white border border-[#E5DCFA] text-[#5B21B6] font-semibold"
+                    >
+                      + Add URL
+                    </button>
+                  </div>
+                  {wsForm.imgs.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {wsForm.imgs.map((imgUrl, idx) => (
+                        <div key={`ws-img-${idx}`} className="relative aspect-square rounded-lg overflow-hidden border border-[#EAE5FA]">
+                          <img
+                            src={withBase(imgUrl)}
+                            alt={`Lot photo ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Remove lot photo ${idx + 1}`}
+                            onClick={() =>
+                              setWsForm((f) => ({
+                                ...f,
+                                imgs: f.imgs.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2 p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE5FA] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-bold text-[#1F1638]">
+                      Lot Videos ({wsForm.videos.length})
+                    </label>
+                    <label className="h-9 px-3 rounded-xl bg-white border border-[#E5DCFA] text-[#5B21B6] inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Upload Video</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        multiple
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const files = Array.from(e.target.files || []);
+                          e.target.value = '';
+                          if (files.length === 0) return;
+                          try {
+                            const vids: string[] = [];
+                            for (const file of files) {
+                              vids.push(await readVideoFileAsDataUrl(file));
+                            }
+                            setWsForm((f) => ({
+                              ...f,
+                              videos: appendUniqueMedia(f.videos, vids),
+                            }));
+                          } catch (errObj) {
+                            setWsFormError(
+                              errObj instanceof Error ? errObj.message : 'Could not read video.',
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={wsVideoUrlInput}
+                      onChange={(e) => setWsVideoUrlInput(e.target.value)}
+                      placeholder="Paste MP4 or YouTube URL and click Add"
+                      className="flex-1 min-w-[200px] h-9 px-3 rounded-xl border border-[#E5DCFA] bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = wsVideoUrlInput.trim();
+                        if (!url) return;
+                        setWsForm((f) => ({ ...f, videos: appendUniqueMedia(f.videos, [url]) }));
+                        setWsVideoUrlInput('');
+                      }}
+                      className="h-9 px-3 rounded-xl bg-white border border-[#E5DCFA] text-[#5B21B6] font-semibold"
+                    >
+                      + Add Video
+                    </button>
+                  </div>
+                  {wsForm.videos.length > 0 && (
+                    <div className="space-y-1">
+                      {wsForm.videos.map((vUrl, idx) => (
+                        <div key={`ws-vid-${idx}`} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE5FA] text-[11px]">
+                          <span className="truncate font-mono">{vUrl.startsWith('data:') ? `Uploaded Video #${idx + 1}` : vUrl}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWsForm((f) => ({
+                                ...f,
+                                videos: f.videos.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="text-rose-600 font-semibold ml-2"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="sm:col-span-2">

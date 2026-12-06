@@ -20,6 +20,7 @@ import {
   buildWhatsAppUrl,
   formatPrice,
   mergeWholesaleHeroSlides,
+  parseMediaVideoSource,
   withBase,
 } from '../utils/zavraLogic';
 
@@ -61,7 +62,12 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
   const [selectedSub, setSelectedSub] = useState('');
   const [homeDeptFilter, setHomeDeptFilter] = useState<'all' | 'women' | 'men' | 'kids' | 'kitchen'>('all');
   const [qtyInput, setQtyInput] = useState<number>(1);
+  const [wsMediaIdx, setWsMediaIdx] = useState<number>(0);
   const [cartQtyDrafts, setCartQtyDrafts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setWsMediaIdx(0);
+  }, [productId, mode]);
 
   const slides = useMemo(
     () => mergeWholesaleHeroSlides(wholesaleBanners, WHOLESALE_HERO_SLIDES, 10),
@@ -382,6 +388,19 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     const imgs = (
       (wp?.imgs?.length ? wp.imgs : rp?.imgs) || [getWsCatImg(wp?.cat || 'kurti')]
     ).map((u) => withBase(u));
+    const videos = (wp?.videos?.length ? wp.videos : rp?.videos) || [];
+    const slides: Array<
+      | { type: 'image'; src: string }
+      | { type: 'video'; src: string; parsed: ReturnType<typeof parseMediaVideoSource> }
+    > = [
+      ...imgs.map((src) => ({ type: 'image' as const, src })),
+      ...videos.map((src) => ({
+        type: 'video' as const,
+        src,
+        parsed: parseMediaVideoSource(src),
+      })),
+    ];
+    const activeSlide = slides[wsMediaIdx % Math.max(1, slides.length)] || slides[0];
 
     return (
       <div className="min-h-screen bg-[#f8f5fc] text-[#1b1530]">
@@ -395,13 +414,63 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
             ← Back to Wholesale
           </button>
           <div className="bg-white rounded-2xl border border-[#eadcf5] p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="aspect-[4/5] rounded-xl overflow-hidden bg-[#f6f1e6]">
-              <img
-                src={imgs[0]}
-                alt={name}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+            <div className="space-y-3">
+              <div className="aspect-[4/5] rounded-xl overflow-hidden bg-[#f6f1e6] relative">
+                {activeSlide?.type === 'video' ? (
+                  activeSlide.parsed.embedUrl ? (
+                    <iframe
+                      src={activeSlide.parsed.embedUrl}
+                      title={`${name} video`}
+                      allowFullScreen
+                      className="w-full h-full border-0 bg-black"
+                    />
+                  ) : (
+                    <video
+                      src={withBase(activeSlide.parsed.url)}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  )
+                ) : (
+                  <img
+                    src={activeSlide?.src || imgs[0]}
+                    alt={name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                )}
+                {slides.length > 1 && (
+                  <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/75 text-white text-[11px] font-bold">
+                    {(wsMediaIdx % slides.length) + 1} / {slides.length}
+                  </span>
+                )}
+              </div>
+              {slides.length > 1 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {slides.map((s, idx) => (
+                    <button
+                      key={`${s.src}-${idx}`}
+                      type="button"
+                      onClick={() => setWsMediaIdx(idx)}
+                      className={`w-16 h-20 rounded-lg overflow-hidden border-2 shrink-0 ${
+                        idx === wsMediaIdx % slides.length
+                          ? 'border-[#6200EA]'
+                          : 'border-[#eadcf5]'
+                      }`}
+                    >
+                      {s.type === 'image' ? (
+                        <img src={s.src} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full bg-[#1b1530] text-white text-[10px] font-bold flex items-center justify-center">
+                          ▶ Video
+                        </div>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="space-y-4">
               <h1 className="font-sans text-2xl sm:text-3xl font-extrabold text-[#1b1530]">

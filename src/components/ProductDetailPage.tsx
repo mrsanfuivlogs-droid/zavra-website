@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Film,
   Heart,
   MessageCircle,
+  Play,
   RotateCcw,
   ShieldCheck,
   ShoppingBag,
@@ -14,7 +16,13 @@ import {
 } from 'lucide-react';
 import type { CurrencyCode, Product } from '../types/zavra';
 import { BIZ, CHEX, IM_MAP } from '../data/zavraCatalog';
-import { buildWhatsAppUrl, discountPercent, formatPrice, withBase } from '../utils/zavraLogic';
+import {
+  buildWhatsAppUrl,
+  discountPercent,
+  formatPrice,
+  parseMediaVideoSource,
+  withBase,
+} from '../utils/zavraLogic';
 import { ProductCard } from './ProductCard';
 
 interface ProductDetailPageProps {
@@ -81,7 +89,27 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       ? product.cv[selectedColor]
       : baseImgs
   ).map((u) => withBase(u));
-  const activeImg = colorImgs[imgIdx % colorImgs.length] || baseImgs[0];
+  const videoUrls = (product.videos || []).map((v) => v.trim()).filter(Boolean);
+  const gallerySlides: Array<
+    | { type: 'image'; src: string; key: string }
+    | {
+        type: 'video';
+        src: string;
+        parsed: ReturnType<typeof parseMediaVideoSource>;
+        key: string;
+      }
+  > = [
+    ...colorImgs.map((src, idx) => ({ type: 'image' as const, src, key: `img-${idx}-${src.slice(-20)}` })),
+    ...videoUrls.map((src, idx) => ({
+      type: 'video' as const,
+      src,
+      parsed: parseMediaVideoSource(src),
+      key: `vid-${idx}-${src.slice(-20)}`,
+    })),
+  ];
+  const safeIdx = imgIdx % Math.max(1, gallerySlides.length);
+  const activeSlide = gallerySlides[safeIdx] || gallerySlides[0];
+  const activeImg = activeSlide?.type === 'image' ? activeSlide.src : colorImgs[0] || baseImgs[0];
   const off = discountPercent(product);
   const isWl = wishlist.includes(product.id);
   const similar = products
@@ -108,54 +136,105 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Gallery */}
         <div className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-3 lg:sticky lg:top-24">
-          {colorImgs.length > 1 && (
-            <div className="flex sm:flex-col gap-2.5 overflow-x-auto sm:w-20 shrink-0 no-scrollbar">
-              {colorImgs.map((src, i) => (
-                <button
-                  key={src + i}
-                  type="button"
-                  aria-label={`View image ${i + 1}`}
-                  onClick={() => setImgIdx(i)}
-                  className={`w-16 sm:w-full aspect-[3/4] border bg-[#F4EFE6] overflow-hidden shrink-0 ${
-                    i === imgIdx % colorImgs.length
-                      ? 'border-[#151311] ring-1 ring-[#151311]'
-                      : 'border-[#E5DEC9]'
-                  }`}
-                >
-                  <img src={src} alt="" className="w-full h-full object-cover object-top" />
-                </button>
-              ))}
+          {gallerySlides.length > 1 && (
+            <div className="flex sm:flex-col gap-2.5 overflow-x-auto sm:overflow-y-auto sm:max-h-[560px] sm:w-20 shrink-0 no-scrollbar">
+              {gallerySlides.map((slide, i) => {
+                const isSelected = i === safeIdx;
+                return (
+                  <button
+                    key={slide.key}
+                    type="button"
+                    aria-label={
+                      slide.type === 'video'
+                        ? `Play product video ${i - colorImgs.length + 1}`
+                        : `View photo ${i + 1}`
+                    }
+                    onClick={() => setImgIdx(i)}
+                    className={`relative w-16 sm:w-full aspect-[3/4] border bg-[#F4EFE6] overflow-hidden shrink-0 ${
+                      isSelected
+                        ? 'border-[#151311] ring-1 ring-[#151311]'
+                        : 'border-[#E5DEC9]'
+                    }`}
+                  >
+                    {slide.type === 'image' ? (
+                      <img src={slide.src} alt="" className="w-full h-full object-cover object-top" />
+                    ) : (
+                      <div className="w-full h-full bg-[#151311] text-[#FAF8F4] flex flex-col items-center justify-center gap-1 p-1">
+                        <span className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center">
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        </span>
+                        <span className="text-[9px] uppercase tracking-wider font-semibold">
+                          Video {i - colorImgs.length + 1}
+                        </span>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
 
           <div className="relative flex-1 aspect-[3/4] bg-[#F4EFE6] border border-[#E5DEC9] overflow-hidden">
-            <img
-              src={activeImg}
-              alt={product.n}
-              onClick={() => setLightboxOpen(true)}
-              className="w-full h-full object-cover object-top cursor-zoom-in"
-            />
-            {off > 0 && (
+            {activeSlide?.type === 'video' ? (
+              activeSlide.parsed.embedUrl ? (
+                <iframe
+                  src={activeSlide.parsed.embedUrl}
+                  title={`${product.n} product video`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="w-full h-full border-0 bg-black"
+                />
+              ) : (
+                <video
+                  src={withBase(activeSlide.parsed.url)}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full h-full object-contain bg-black"
+                />
+              )
+            ) : (
+              <img
+                src={activeImg}
+                alt={product.n}
+                onClick={() => setLightboxOpen(true)}
+                className="w-full h-full object-cover object-top cursor-zoom-in"
+              />
+            )}
+
+            {off > 0 && activeSlide?.type === 'image' && (
               <span className="absolute top-4 left-4 bg-[#151311] text-[#FAF8F4] text-[11px] font-semibold uppercase tracking-[0.14em] px-3 py-1">
                 {off}% Off
               </span>
             )}
-            <button
-              type="button"
-              aria-label="Zoom image"
-              onClick={() => setLightboxOpen(true)}
-              className="absolute bottom-4 right-4 w-9 h-9 bg-[#FAF8F4]/90 border border-[#E5DEC9] flex items-center justify-center text-[#151311]"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
 
-            {colorImgs.length > 1 && (
+            {gallerySlides.length > 1 && (
+              <span className="absolute top-4 right-4 bg-[#151311]/85 text-[#FAF8F4] text-[11px] font-medium px-2.5 py-1 inline-flex items-center gap-1.5">
+                {videoUrls.length > 0 && <Film className="w-3 h-3 text-[#D4B679]" />}
+                <span>
+                  {safeIdx + 1} / {gallerySlides.length}
+                </span>
+              </span>
+            )}
+
+            {activeSlide?.type === 'image' && (
+              <button
+                type="button"
+                aria-label="Zoom image"
+                onClick={() => setLightboxOpen(true)}
+                className="absolute bottom-4 right-4 w-9 h-9 bg-[#FAF8F4]/90 border border-[#E5DEC9] flex items-center justify-center text-[#151311]"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+            )}
+
+            {gallerySlides.length > 1 && (
               <>
                 <button
                   type="button"
-                  aria-label="Previous photo"
+                  aria-label="Previous media"
                   onClick={() =>
-                    setImgIdx((i) => (i - 1 + colorImgs.length) % colorImgs.length)
+                    setImgIdx((i) => (i - 1 + gallerySlides.length) % gallerySlides.length)
                   }
                   className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-[#FAF8F4]/90 border border-[#E5DEC9] flex items-center justify-center text-[#151311]"
                 >
@@ -163,8 +242,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  aria-label="Next photo"
-                  onClick={() => setImgIdx((i) => (i + 1) % colorImgs.length)}
+                  aria-label="Next media"
+                  onClick={() => setImgIdx((i) => (i + 1) % gallerySlides.length)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-[#FAF8F4]/90 border border-[#E5DEC9] flex items-center justify-center text-[#151311]"
                 >
                   <ChevronRight className="w-4 h-4" />

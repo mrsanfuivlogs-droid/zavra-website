@@ -34,6 +34,7 @@ import {
 import {
   buildWhatsAppUrl,
   isAdminRouteMatch,
+  mergeLocalCatalogOverrides,
   normalizeStoreCategories,
   withBase,
 } from './utils/zavraLogic';
@@ -146,11 +147,15 @@ export default function App() {
 
   const applyStoreSnapshot = (snap: Awaited<ReturnType<typeof loadLiveStore>>) => {
     if (snap.fromFirebase) {
-      setProducts(snap.products);
+      const cachedProducts = readAdminCatalogCache<Product[]>('products', []);
+      const cachedWsProducts = readAdminCatalogCache<WholesaleProduct[]>('wholesaleProducts', []);
+      setProducts(mergeLocalCatalogOverrides(snap.products, cachedProducts, 'local-'));
       setCategories(normalizeStoreCategories(snap.categories));
       setHomeSections(snap.homeSections);
       setHeroSlides(snap.heroSlides);
-      setWholesaleProducts(snap.wholesaleProducts);
+      setWholesaleProducts(
+        mergeLocalCatalogOverrides(snap.wholesaleProducts, cachedWsProducts, 'wp_'),
+      );
       setWholesaleBanners(snap.wholesaleBanners);
       setWholesaleSubCats(snap.wholesaleSubCats);
       setWholesaleCatImages(snap.wholesaleCatImages);
@@ -237,6 +242,54 @@ export default function App() {
   useEffect(() => {
     writeStorageJson(STORAGE_KEYS.currency, currency);
   }, [currency]);
+
+  useEffect(() => {
+    if (!isAdminRouteMatch(window.location.pathname, hash)) return;
+    writeStorageJson('zv_admin_catalog_overrides_v1', {
+      products,
+      categories,
+      homeSections,
+      heroSlides,
+      wholesaleProducts,
+      wholesaleBanners,
+      wholesaleCatImages,
+      siteConfig,
+    });
+  }, [
+    hash,
+    products,
+    categories,
+    homeSections,
+    heroSlides,
+    wholesaleProducts,
+    wholesaleBanners,
+    wholesaleCatImages,
+    siteConfig,
+  ]);
+
+  useEffect(() => {
+    if (!isAdminRouteMatch(window.location.pathname, hash)) return;
+    writeStorageJson('zv_admin_catalog_overrides_v1', {
+      products,
+      categories,
+      homeSections,
+      heroSlides,
+      wholesaleProducts,
+      wholesaleBanners,
+      wholesaleCatImages,
+      siteConfig,
+    });
+  }, [
+    hash,
+    products,
+    categories,
+    homeSections,
+    heroSlides,
+    wholesaleProducts,
+    wholesaleBanners,
+    wholesaleCatImages,
+    siteConfig,
+  ]);
 
   const navigate = (nextHash: string) => {
     const clean = nextHash.replace(/^#/, '');

@@ -509,15 +509,112 @@ export const CANONICAL_CATEGORY_NAMES: Record<string, string> = {
   wholesale: 'Wholesale and Bulk Orders',
 };
 
-export const WHOLESALE_DEFAULT_SUBS: string[] = [
-  'Saree Bulk Lots',
-  'Kurti Sets Bulk',
-  'Lehenga & Bridal Lots',
-  'Men Shirts & Kurta Lots',
-  'Toys & Baby Bulk Packs',
-  'Kitchen Equipment Bulk',
-  'Home Decor Bulk Lots',
-];
+export const DEFAULT_SUBCATEGORIES_BY_DEPT: Record<string, string[]> = {
+  women: [
+    'Sarees',
+    'Kurtis',
+    'Lehengas',
+    'Salwar Suits',
+    'Anarkalis',
+    'Kurta Sets',
+    'Gowns',
+    'Western Dresses',
+    'Couture Dresses (2L-5L)',
+    'Tops',
+    'Jeans',
+    'Leggings',
+    'Blouses',
+    'Dupattas',
+    'Dupatta Sets',
+    'Nightwear',
+    'Dress Material',
+    'Chikankari',
+    'Long Kurti',
+    'Naira Cut',
+    'Alia Cut',
+    'Short Kurti',
+    'Sleeveless',
+    'Sharara Sets',
+    'Pant Sets',
+    'Palazzo Sets',
+    'Designer Suits',
+    'Pakistani',
+    'Mirror Work',
+    'Patiala',
+    'Bridal Wear',
+    'Party Wear',
+    'Daily Wear',
+    'Handbags',
+    'Jewellery',
+    'Footwear',
+    'Makeup & Beauty',
+    'Innerwear',
+    'Accessories',
+  ],
+  men: [
+    'Shirts',
+    'T-Shirts',
+    'Kurtas',
+    'Punjabi',
+    'Pants',
+    'Jeans',
+    'Trousers',
+    'Watches',
+    'Ethnic Wear',
+    'Shoes',
+    'Wallets',
+    'Jackets',
+    'Innerwear',
+    'Accessories',
+  ],
+  kids: [
+    'Toys',
+    'Educational Toys',
+    'Cars & Vehicles',
+    'Outdoor Games',
+    'Board Games',
+    'Boys Fashion',
+    'Girls Fashion',
+    'Baby Wear',
+    'Baby Accessories',
+  ],
+  kitchen: [
+    'Viral Gadgets',
+    'Cookware',
+    'Kitchen Tools',
+    'Kitchen Storage',
+    'Home Appliances',
+    'Home Decor',
+    'Bedsheets',
+    'Furniture',
+    'Cleaning Products',
+  ],
+  wholesale: [
+    'Saree Bulk Lots',
+    'Kurti Sets Bulk',
+    'Lehenga & Bridal Lots',
+    'Men Shirts & Kurta Lots',
+    'Toys & Baby Bulk Packs',
+    'Kitchen Equipment Bulk',
+    'Home Decor Bulk Lots',
+  ],
+};
+
+export const WHOLESALE_DEFAULT_SUBS: string[] = DEFAULT_SUBCATEGORIES_BY_DEPT.wholesale;
+
+function dedupeStrings(items: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const trimmed = String(item || '').trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
 
 export function normalizeStoreCategories(categories: CategoryGroup[]): CategoryGroup[] {
   const byId = new Map<string, CategoryGroup>();
@@ -529,7 +626,7 @@ export function normalizeStoreCategories(categories: CategoryGroup[]): CategoryG
     const normalized: CategoryGroup = {
       ...raw,
       n: canonicalName || raw.n,
-      subs: Array.isArray(raw.subs) ? raw.subs : [],
+      subs: Array.isArray(raw.subs) ? dedupeStrings(raw.subs) : [],
       active: raw.active !== false,
     };
     if (canonicalName) {
@@ -543,23 +640,120 @@ export function normalizeStoreCategories(categories: CategoryGroup[]): CategoryG
   const result: CategoryGroup[] = [];
   for (const id of orderedIds) {
     const existing = byId.get(id);
+    const defaultSubs = DEFAULT_SUBCATEGORIES_BY_DEPT[id] || [];
     if (existing) {
-      if (id === 'wholesale' && existing.subs.length === 0) {
-        result.push({ ...existing, subs: [...WHOLESALE_DEFAULT_SUBS] });
-      } else {
-        result.push(existing);
-      }
-    } else if (id === 'wholesale') {
       result.push({
-        id: 'wholesale',
-        n: CANONICAL_CATEGORY_NAMES.wholesale,
-        subs: [...WHOLESALE_DEFAULT_SUBS],
+        ...existing,
+        subs: dedupeStrings([...existing.subs, ...defaultSubs]),
+      });
+    } else {
+      result.push({
+        id,
+        n: CANONICAL_CATEGORY_NAMES[id],
+        subs: [...defaultSubs],
         active: true,
       });
     }
   }
 
   return [...result, ...extra];
+}
+
+export function getSubcategoriesForDepartment(
+  categories: CategoryGroup[],
+  products: Pick<Product, 'c' | 's'>[],
+  deptId: string,
+): string[] {
+  const catSubs = categories.find((c) => c.id === deptId)?.subs || [];
+  const defaultSubs = DEFAULT_SUBCATEGORIES_BY_DEPT[deptId] || [];
+  const prodSubs = products
+    .filter((p) => p.c === deptId && p.s)
+    .map((p) => p.s);
+  return dedupeStrings([...catSubs, ...defaultSubs, ...prodSubs]);
+}
+
+export function appendUniqueMedia(existing: string[], additions: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...existing, ...additions]) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export function parseMediaVideoSource(rawUrl: string): {
+  kind: 'youtube' | 'vimeo' | 'direct' | 'unknown';
+  url: string;
+  embedUrl?: string;
+} {
+  const url = String(rawUrl || '').trim();
+  if (!url) return { kind: 'unknown', url: '' };
+
+  if (
+    url.startsWith('data:video/') ||
+    url.startsWith('blob:') ||
+    /\.(mp4|webm|ogg|mov|m4v)(\?.*)?$/i.test(url)
+  ) {
+    return { kind: 'direct', url };
+  }
+
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      if (id) {
+        return {
+          kind: 'youtube',
+          url,
+          embedUrl: `https://www.youtube.com/embed/${id}`,
+        };
+      }
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      const watchId = parsed.searchParams.get('v');
+      if (watchId) {
+        return {
+          kind: 'youtube',
+          url,
+          embedUrl: `https://www.youtube.com/embed/${watchId}`,
+        };
+      }
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'shorts' || parts[0] === 'embed') {
+        const id = parts[1];
+        if (id) {
+          return {
+            kind: 'youtube',
+            url,
+            embedUrl: `https://www.youtube.com/embed/${id}`,
+          };
+        }
+      }
+    }
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const id = parts[parts.length - 1];
+      if (id && /^\d+$/.test(id)) {
+        return {
+          kind: 'vimeo',
+          url,
+          embedUrl: `https://player.vimeo.com/video/${id}`,
+        };
+      }
+    }
+  } catch {
+    // Non-URL string: treat as direct if relative video path
+    if (/\.(mp4|webm|ogg|mov|m4v)$/i.test(url)) {
+      return { kind: 'direct', url };
+    }
+  }
+
+  return { kind: 'direct', url };
 }
 
 export function pickCheapestDeliveryPartner(
@@ -583,4 +777,32 @@ export function buildOrderSmsUrl(phoneDigits: string, message: string): string {
   const cleanDigits = String(phoneDigits || '').replace(/[^\d+]/g, '');
   return `sms:${cleanDigits}?body=${encodeURIComponent(message)}`;
 }
+
+export function mergeLocalCatalogOverrides<T extends { id: string }>(
+  remoteItems: T[],
+  cachedItems: T[],
+  localPrefix: string,
+): T[] {
+  if (!Array.isArray(cachedItems) || cachedItems.length === 0) return remoteItems;
+  const remoteIds = new Set(remoteItems.map((item) => item.id));
+  const localOnly = cachedItems.filter(
+    (item) => item && typeof item.id === 'string' && item.id.startsWith(localPrefix) && !remoteIds.has(item.id),
+  );
+  return localOnly.length > 0 ? [...localOnly, ...remoteItems] : remoteItems;
+}
+
+
+export function mergeLocalCatalogOverrides<T extends { id: string }>(
+  remoteItems: T[],
+  cachedItems: T[],
+  localPrefix: string,
+): T[] {
+  if (!Array.isArray(cachedItems) || cachedItems.length === 0) return remoteItems;
+  const remoteIds = new Set(remoteItems.map((item) => item.id));
+  const localOnly = cachedItems.filter(
+    (item) => item && typeof item.id === 'string' && item.id.startsWith(localPrefix) && !remoteIds.has(item.id),
+  );
+  return localOnly.length > 0 ? [...localOnly, ...remoteItems] : remoteItems;
+}
+
 

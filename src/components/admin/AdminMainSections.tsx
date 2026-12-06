@@ -11,8 +11,10 @@ import {
   Edit3,
   Eye,
   ExternalLink,
+  Film,
   FolderKanban,
   Globe,
+  Image as ImageIcon,
   IndianRupee,
   Lock,
   Mail,
@@ -55,6 +57,7 @@ import {
   computeDepartmentStats,
   discountPercent,
   formatPrice,
+  getSubcategoriesForDepartment,
   withBase,
 } from '../../utils/zavraLogic';
 import { AdminKpiStrip } from './AdminKpiStrip';
@@ -77,6 +80,10 @@ interface AdminDashboardOverviewProps {
   currency: CurrencyCode;
   onNavigateTab: (tab: AdminSectionTab) => void;
   onOpenPendingOrders: () => void;
+  onOpenNewProduct: (defaultDept?: string, defaultSubCat?: string) => void;
+  onEditProduct: (p: Product) => void;
+  onDeleteProduct: (p: Product) => void;
+  onToggleVisibility: (p: Product) => void;
   onInspectProduct: (p: Product) => void;
   onInspectOrder: (orderId: string) => void;
 }
@@ -90,10 +97,17 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
   currency,
   onNavigateTab,
   onOpenPendingOrders,
+  onOpenNewProduct,
+  onEditProduct,
+  onDeleteProduct,
+  onToggleVisibility,
   onInspectProduct,
   onInspectOrder,
 }) => {
   const [range, setRange] = useState<'7d' | '30d'>('7d');
+  const [dashDept, setDashDept] = useState<string>('women');
+  const [dashSubCat, setDashSubCat] = useState<string>('ALL');
+  const [dashSearch, setDashSearch] = useState<string>('');
 
   const customers = useMemo(() => deriveCustomersFromOrders(orders), [orders]);
   const totalOrderRevenue = useMemo(
@@ -166,6 +180,52 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
 
   const topProducts = useMemo(() => products.slice(0, 4), [products]);
   const recentOrders = useMemo(() => orders.slice(0, 4), [orders]);
+
+  const activeDashSubs = useMemo(() => {
+    if (dashDept === 'ALL') {
+      const merged = new Set<string>();
+      for (const cat of categories) {
+        for (const s of getSubcategoriesForDepartment(categories, products, cat.id)) {
+          merged.add(s);
+        }
+      }
+      return Array.from(merged);
+    }
+    return getSubcategoriesForDepartment(categories, products, dashDept);
+  }, [categories, products, dashDept]);
+
+  const dashFilteredProducts = useMemo(() => {
+    const q = dashSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (dashDept !== 'ALL' && p.c !== dashDept) return false;
+      if (dashSubCat !== 'ALL' && p.s !== dashSubCat) return false;
+      if (!q) return true;
+      return `${p.n} ${p.sku} ${p.s} ${p.c} ${p.mat || ''}`.toLowerCase().includes(q);
+    });
+  }, [products, dashDept, dashSubCat, dashSearch]);
+
+  const activeDashSubs = useMemo(() => {
+    if (dashDept === 'ALL') {
+      const merged = new Set<string>();
+      for (const cat of categories) {
+        for (const s of getSubcategoriesForDepartment(categories, products, cat.id)) {
+          merged.add(s);
+        }
+      }
+      return Array.from(merged);
+    }
+    return getSubcategoriesForDepartment(categories, products, dashDept);
+  }, [categories, products, dashDept]);
+
+  const dashFilteredProducts = useMemo(() => {
+    const q = dashSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (dashDept !== 'ALL' && p.c !== dashDept) return false;
+      if (dashSubCat !== 'ALL' && p.s !== dashSubCat) return false;
+      if (!q) return true;
+      return `${p.n} ${p.sku} ${p.s} ${p.c} ${p.mat || ''}`.toLowerCase().includes(q);
+    });
+  }, [products, dashDept, dashSubCat, dashSearch]);
 
   // Mini SVG curve geometry
   const w = 420;
@@ -527,6 +587,347 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Row 4: Full Categories, Subcategories & Unlimited Product Listing */}
+      <section
+        aria-label="Categories, Subcategories & Unlimited Product Listing"
+        className="bg-white border border-[#EAE5FA] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0EBFC] pb-3">
+          <div>
+            <h2 className="text-base font-bold text-[#1F1638]">
+              Categories, Subcategories &amp; Unlimited Product Listing
+            </h2>
+            <p className="text-xs text-[#6B5F86]">
+              Browse Women, Men, Toys, Kitchen Equipment Decoration &amp; Wholesale subcategories — list unlimited products with multi-angle photos &amp; videos
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('catalogue')}
+              className="h-9 px-3 rounded-xl border border-[#E5DCFA] text-[#5B21B6] text-xs font-semibold hover:bg-[#F5F0FF]"
+            >
+              Manage Categories
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenNewProduct(
+                  dashDept === 'ALL' ? 'women' : dashDept,
+                  dashSubCat === 'ALL' ? undefined : dashSubCat,
+                )
+              }
+              className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Unlimited Product</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Main Categories Selector Strip */}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDashDept('ALL');
+              setDashSubCat('ALL');
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+              dashDept === 'ALL'
+                ? 'bg-[#7C3AED] text-white border-[#7C3AED]'
+                : 'bg-[#FAF8FF] text-[#4E426B] border-[#E5DCFA] hover:border-[#7C3AED]'
+            }`}
+          >
+            All Categories ({products.length})
+          </button>
+          {categories.map((cat) => {
+            const count =
+              cat.id === 'wholesale'
+                ? products.filter((p) => p.c === 'wholesale').length + wholesaleProducts.length
+                : products.filter((p) => p.c === cat.id).length;
+            const active = dashDept === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setDashDept(cat.id);
+                  setDashSubCat('ALL');
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                  active
+                    ? 'bg-[#7C3AED] text-white border-[#7C3AED]'
+                    : 'bg-[#FAF8FF] text-[#4E426B] border-[#E5DCFA] hover:border-[#7C3AED]'
+                }`}
+              >
+                {cat.n} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Subcategories List for Active Category */}
+        <div className="p-3.5 rounded-2xl bg-[#FAF8FF] border border-[#EFEAFD] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[#1F1638]">
+              {dashDept === 'ALL'
+                ? 'All Subcategories'
+                : `${categories.find((c) => c.id === dashDept)?.n || dashDept} Subcategories`}{' '}
+              ({activeDashSubs.length})
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenNewProduct(
+                  dashDept === 'ALL' ? 'women' : dashDept,
+                  dashSubCat === 'ALL' ? activeDashSubs[0] : dashSubCat,
+                )
+              }
+              className="text-xs font-semibold text-[#7C3AED] hover:underline inline-flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>
+                Add Product{dashSubCat !== 'ALL' ? ` to ${dashSubCat}` : ''}
+              </span>
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDashSubCat('ALL')}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                dashSubCat === 'ALL'
+                  ? 'bg-[#5B21B6] text-white border-[#5B21B6]'
+                  : 'bg-white text-[#4E426B] border-[#E5DCFA] hover:border-[#7C3AED]'
+              }`}
+            >
+              All Subcategories
+            </button>
+            {activeDashSubs.map((sub) => {
+              const subCount = products.filter(
+                (p) => (dashDept === 'ALL' || p.c === dashDept) && p.s === sub,
+              ).length;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setDashSubCat(sub)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    dashSubCat === sub
+                      ? 'bg-[#5B21B6] text-white border-[#5B21B6]'
+                      : 'bg-white text-[#4E426B] border-[#E5DCFA] hover:border-[#7C3AED]'
+                  }`}
+                >
+                  {sub} <span className="opacity-75 tabular-nums">({subCount})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Search & Subcategory Dropdown Bar + Unlimited Product Listing */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs">
+          <div className="md:col-span-6 relative">
+            <Search className="w-4 h-4 text-[#8E82A8] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={dashSearch}
+              onChange={(e) => setDashSearch(e.target.value)}
+              placeholder="Search unlimited product listing by name, SKU, fabric..."
+              className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+            />
+          </div>
+          <div className="md:col-span-4">
+            <select
+              aria-label="Dashboard Subcategory Filter"
+              value={dashSubCat}
+              onChange={(e) => setDashSubCat(e.target.value)}
+              className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+            >
+              <option value="ALL">All Subcategories ({activeDashSubs.length})</option>
+              {activeDashSubs.map((sub) => (
+                <option key={sub} value={sub}>
+                  {sub}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDashSearch('');
+                setDashSubCat('ALL');
+              }}
+              className="w-full h-9 rounded-xl border border-[#E5DCFA] hover:bg-[#F5F0FF] text-[#5B21B6] font-semibold"
+            >
+              Reset ({dashFilteredProducts.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Unlimited Product Listing Table */}
+        <div className="border border-[#EAE5FA] rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-[#FAF8FF]">
+                <tr className="border-b border-[#F0EBFC] text-[#6B5F86] text-[11px] font-semibold">
+                  <th className="py-2.5 px-3">#</th>
+                  <th className="py-2.5 px-3">Product &amp; Media</th>
+                  <th className="py-2.5 px-3">Category · Subcategory</th>
+                  <th className="py-2.5 px-3 text-right">Price</th>
+                  <th className="py-2.5 px-3 text-right">Stock</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F3EFFC]">
+                {dashFilteredProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-[#6B5F86]">
+                      No products listed in this category/subcategory yet. Click{' '}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenNewProduct(
+                            dashDept === 'ALL' ? 'women' : dashDept,
+                            dashSubCat === 'ALL' ? undefined : dashSubCat,
+                          )
+                        }
+                        className="font-bold text-[#7C3AED] underline"
+                      >
+                        + Add Unlimited Product
+                      </button>{' '}
+                      to list one now.
+                    </td>
+                  </tr>
+                ) : (
+                  dashFilteredProducts.map((p, idx) => {
+                    const isActive = !p.status || p.status === 'Active';
+                    const photoCount = p.imgs?.length || 1;
+                    const videoCount = p.videos?.length || 0;
+                    const st = Number(p.st ?? 0);
+                    return (
+                      <tr key={p.id} className="hover:bg-[#FAF8FF]">
+                        <td className="py-2.5 px-3 font-mono text-[#6B5F86] tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-2.5">
+                            <img
+                              src={getProductImg(p)}
+                              alt={p.n}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-lg object-cover object-top border border-[#EAE5FA] shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#1F1638] truncate max-w-[220px]">
+                                {p.n}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#6B5F86]">
+                                <span className="font-mono">{p.sku}</span>
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#F5F0FF] text-[#5B21B6] font-semibold">
+                                  <ImageIcon className="w-2.5 h-2.5" />
+                                  {photoCount} Photo{photoCount > 1 ? 's' : ''}
+                                </span>
+                                {videoCount > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">
+                                    <Film className="w-2.5 h-2.5" />
+                                    {videoCount} Video{videoCount > 1 ? 's' : ''}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="inline-flex px-2.5 py-1 rounded-full bg-[#F5F0FF] text-[#5B21B6] font-semibold capitalize">
+                            {categories.find((c) => c.id === p.c)?.n || p.c} · {p.s}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                          <span className="font-bold text-[#1F1638] block">
+                            {formatPrice(p.p, currency)}
+                          </span>
+                          {p.m > p.p && (
+                            <span className="text-[10px] text-[#8E82A8] line-through">
+                              {formatPrice(p.m, currency)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
+                          <span
+                            className={
+                              st <= 0 ? 'text-rose-600' : st <= 5 ? 'text-amber-700' : 'text-emerald-700'
+                            }
+                          >
+                            {st}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <button
+                            type="button"
+                            onClick={() => onToggleVisibility(p)}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {isActive ? 'Active' : 'Hidden'}
+                          </button>
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`View ${p.n}`}
+                              onClick={() => onInspectProduct(p)}
+                              className="p-1.5 rounded-lg bg-[#7C3AED] text-white"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Edit ${p.n}`}
+                              onClick={() => onEditProduct(p)}
+                              className="p-1.5 rounded-lg bg-[#2563EB] text-white"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${p.n}`}
+                              onClick={() => onDeleteProduct(p)}
+                              className="p-1.5 rounded-lg bg-rose-500 text-white"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-4 py-2.5 bg-[#FAF8FF] border-t border-[#F0EBFC] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B5F86]">
+            <span>
+              Showing all <strong className="text-[#1F1638]">{dashFilteredProducts.length}</strong> listed products (unlimited listing enabled)
+            </span>
+            {dashDept === 'wholesale' && wholesaleProducts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('wholesale')}
+                className="font-semibold text-[#7C3AED] hover:underline"
+              >
+                + {wholesaleProducts.length} B2B Wholesale Bulk Lots →
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
@@ -1430,7 +1831,7 @@ interface ProductsDepartmentViewProps {
   onChangeStockFilter: (val: string) => void;
   onChangeVisibilityFilter: (val: string) => void;
   onResetFilters: () => void;
-  onOpenNewProduct: (defaultDept?: string) => void;
+  onOpenNewProduct: (defaultDept?: string, defaultSubCat?: string) => void;
   onOpenBulkUpload: () => void;
   onInspectProduct: (p: Product) => void;
   onEditProduct: (p: Product) => void;
@@ -1470,14 +1871,24 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
     [allProducts, effectiveDept],
   );
 
-  const deptCatGroup = categories.find((c) => c.id === effectiveDept);
-  const subCategories = deptCatGroup?.subs || [];
+  const subCategories = useMemo(() => {
+    if (effectiveDept === 'all') {
+      const merged = new Set<string>();
+      for (const c of categories) {
+        for (const s of getSubcategoriesForDepartment(categories, allProducts, c.id)) {
+          merged.add(s);
+        }
+      }
+      return Array.from(merged);
+    }
+    return getSubcategoriesForDepartment(categories, allProducts, effectiveDept);
+  }, [categories, allProducts, effectiveDept]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allProducts.filter((p) => {
       if (effectiveDept !== 'all' && p.c !== effectiveDept) return false;
-      if (effectiveDept !== 'all' && subFilter !== 'ALL' && p.s !== subFilter) return false;
+      if (subFilter !== 'ALL' && p.s !== subFilter) return false;
       const isVisible = !p.status || p.status === 'Active';
       if (stockFilter === 'in' && (p.st ?? 0) <= 5) return false;
       if (stockFilter === 'low' && ((p.st ?? 0) <= 0 || (p.st ?? 0) > 5)) return false;
@@ -1508,7 +1919,12 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenNewProduct(deptScope === 'all' ? undefined : deptScope)}
+            onClick={() =>
+              onOpenNewProduct(
+                effectiveDept === 'all' ? undefined : effectiveDept,
+                subFilter === 'ALL' ? undefined : subFilter,
+              )
+            }
             className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-4 h-4" />
@@ -1519,16 +1935,16 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
 
       <AdminKpiStrip
         items={[
-          { label: 'Total Products', value: String(stats.totalProducts), subtext: 'In this scope', tone: 'violet', icon: Package },
+          { label: 'Total Products', value: String(stats.totalProducts), subtext: 'Unlimited listing', tone: 'violet', icon: Package },
           { label: 'Active Products', value: String(stats.activeProducts), subtext: 'Visible on storefront', tone: 'emerald', icon: CheckCircle2 },
           { label: 'Low Stock Alert', value: String(stats.lowStockProducts + stats.outOfStockProducts), subtext: `${stats.hiddenProducts} hidden`, tone: 'amber', icon: AlertTriangle },
-          { label: 'Stock Valuation', value: formatPrice(stats.inventoryValueInr, currency), subtext: `${stats.subCategoryCounts.length} subcats`, tone: 'blue', icon: IndianRupee },
+          { label: 'Stock Valuation', value: formatPrice(stats.inventoryValueInr, currency), subtext: `${subCategories.length} subcats`, tone: 'blue', icon: IndianRupee },
         ]}
       />
 
-      {/* Department Subcategory Tabs (Matching 14-23-41 & 14-24-30) */}
-      {deptScope !== 'all' && subCategories.length > 0 && (
-        <div className="bg-white border border-[#EAE5FA] rounded-2xl p-2 flex flex-wrap gap-1.5 shadow-xs">
+      {/* Department Subcategory Tabs */}
+      {subCategories.length > 0 && (
+        <div className="bg-white border border-[#EAE5FA] rounded-2xl p-2 flex flex-wrap gap-1.5 shadow-xs max-h-40 overflow-y-auto">
           <button
             type="button"
             onClick={() => setSubFilter('ALL')}
@@ -1553,9 +1969,9 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
         </div>
       )}
 
-      {/* Search & Filter Row (Matching 14-23-29) */}
+      {/* Search & Filter Row */}
       <div className="bg-white border border-[#EAE5FA] rounded-2xl p-3.5 shadow-xs grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs">
-        <div className="md:col-span-5 relative">
+        <div className="md:col-span-3 relative">
           <Search className="w-4 h-4 text-[#8E82A8] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="search"
@@ -1587,6 +2003,21 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
         )}
         <div className={deptScope === 'all' ? 'md:col-span-2' : 'md:col-span-3'}>
           <select
+            aria-label="Filter by subcategory"
+            value={subFilter}
+            onChange={(e) => setSubFilter(e.target.value)}
+            className="w-full h-9 px-2.5 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+          >
+            <option value="ALL">All Subcategories ({subCategories.length})</option>
+            {subCategories.map((sub) => (
+              <option key={sub} value={sub}>
+                {sub}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={deptScope === 'all' ? 'md:col-span-2' : 'md:col-span-3'}>
+          <select
             aria-label="Filter by status"
             value={visibilityFilter}
             onChange={(e) => onChangeVisibilityFilter(e.target.value)}
@@ -1597,7 +2028,7 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
             <option value="hidden">Hidden</option>
           </select>
         </div>
-        <div className={deptScope === 'all' ? 'md:col-span-2' : 'md:col-span-3'}>
+        <div className="md:col-span-2">
           <select
             aria-label="Filter by stock"
             value={stockFilter}
@@ -1624,14 +2055,14 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
         </div>
       </div>
 
-      {/* Product Data Table (Exact 14-23-29 columns & action buttons) */}
+      {/* Product Data Table (Unlimited Listing) */}
       <div className="bg-white border border-[#EAE5FA] rounded-2xl shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#FAF8FF] border-b border-[#F0EBFC] text-[#6B5F86] text-[11px] font-semibold">
                 <th className="py-3 px-4">#</th>
-                <th className="py-3 px-3">Product</th>
+                <th className="py-3 px-3">Product &amp; Media</th>
                 <th className="py-3 px-3">Category</th>
                 <th className="py-3 px-3 text-right">Price</th>
                 <th className="py-3 px-3 text-right">Stock</th>
@@ -1640,9 +2071,11 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3EFFC]">
-              {filtered.slice(0, 80).map((p, idx) => {
+              {filtered.map((p, idx) => {
                 const isActive = !p.status || p.status === 'Active';
                 const st = Number(p.st ?? 0);
+                const photoCount = p.imgs?.length || 1;
+                const videoCount = p.videos?.length || 0;
                 return (
                   <tr key={p.id} className="hover:bg-[#FAF8FF]">
                     <td className="py-2.5 px-4 font-mono text-[#6B5F86] tabular-nums">
@@ -1658,9 +2091,21 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
                         />
                         <div className="min-w-0">
                           <p className="font-bold text-[#1F1638] truncate max-w-[230px]">{p.n}</p>
-                          <p className="text-[11px] text-[#6B5F86] font-mono">
-                            {p.sku} · GST {p.gstRate ?? 5}%
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#6B5F86]">
+                            <span className="font-mono">
+                              {p.sku} · GST {p.gstRate ?? 5}%
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#F5F0FF] text-[#5B21B6] font-semibold">
+                              <ImageIcon className="w-2.5 h-2.5" />
+                              {photoCount} Photo{photoCount > 1 ? 's' : ''}
+                            </span>
+                            {videoCount > 0 && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">
+                                <Film className="w-2.5 h-2.5" />
+                                {videoCount} Video{videoCount > 1 ? 's' : ''}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -1742,11 +2187,9 @@ export const ProductsDepartmentView: React.FC<ProductsDepartmentViewProps> = ({
             </tbody>
           </table>
         </div>
-        {filtered.length > 80 && (
-          <div className="p-3 text-center text-[11px] text-[#6B5F86] bg-[#FAF8FF] border-t border-[#F0EBFC]">
-            Showing first 80 of {filtered.length} matching products. Refine search or subcategory filter to narrow down.
-          </div>
-        )}
+        <div className="p-3 text-center text-[11px] text-[#6B5F86] bg-[#FAF8FF] border-t border-[#F0EBFC]">
+          Showing all {filtered.length} product(s) — unlimited product listing active.
+        </div>
       </div>
     </div>
   );

@@ -269,6 +269,11 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
           : o.img
             ? [String(o.img)]
             : [];
+      const videosRaw = Array.isArray(o.videos)
+        ? (o.videos as string[])
+        : o.video
+          ? [String(o.video)]
+          : [];
       const price = Number(o.price || 0);
       const oldPrice = Number(o.old || 0);
 
@@ -280,17 +285,22 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
         n: String(o.name),
         m: oldPrice > price ? oldPrice : price,
         p: price,
+        fixedPrice: Boolean(o.fixedPrice),
+        gstRate: o.gstRate != null ? Number(o.gstRate) : undefined,
+        hsnCode: o.hsnCode ? String(o.hsnCode) : undefined,
         st: o.stock == null ? 10 : Number(o.stock),
         sz: Array.isArray(o.sizes) && o.sizes.length ? (o.sizes as string[]) : ['S', 'M', 'L', 'XL'],
         cl: Array.isArray(o.colors) && o.colors.length ? (o.colors as string[]) : ['Standard'],
         sku: String(o.sku || 'ZV-' + d.id.slice(0, 6).toUpperCase()),
-        imgs: imgsRaw.slice(0, 6).map((u) => withBase(String(u))),
+        imgs: imgsRaw.filter(Boolean).map((u) => withBase(String(u))),
+        videos: videosRaw.filter(Boolean).map((u) => withBase(String(u))),
         brand: String(o.brand || 'ZAVRA'),
         desc: String(o.desc || ''),
         mat: o.fabric ? String(o.fabric) : undefined,
         occ: o.occ ? String(o.occ) : undefined,
         care: o.care ? String(o.care) : undefined,
         orig: o.madein ? String(o.madein) : 'India',
+        status: o.status ? String(o.status) : 'Active',
       });
     }
 
@@ -557,6 +567,10 @@ export async function adminSaveProduct(prod: {
   desc: string;
   img: string;
   imgs?: string[];
+  videos?: string[];
+  fixedPrice?: boolean;
+  gstRate?: number;
+  hsnCode?: string;
   sku?: string;
   sizes?: string[];
   colors?: string[];
@@ -568,8 +582,10 @@ export async function adminSaveProduct(prod: {
   status?: string;
 }): Promise<string> {
   const { db } = getFirebase();
-  const gallery =
-    prod.imgs && prod.imgs.length > 0 ? prod.imgs : prod.img ? [prod.img] : [];
+  const gallery = (
+    prod.imgs && prod.imgs.length > 0 ? prod.imgs : prod.img ? [prod.img] : []
+  ).filter(Boolean);
+  const videos = (prod.videos || []).filter(Boolean);
   const payload = {
     name: prod.name,
     cat: prod.cat,
@@ -580,6 +596,10 @@ export async function adminSaveProduct(prod: {
     desc: prod.desc,
     img: gallery[0] || prod.img || '',
     imgs: gallery,
+    videos,
+    fixedPrice: Boolean(prod.fixedPrice),
+    gstRate: prod.gstRate ?? 5,
+    hsnCode: prod.hsnCode || '6204',
     sku: prod.sku || `ZV-${Date.now().toString().slice(-6)}`,
     sizes: prod.sizes && prod.sizes.length ? prod.sizes : ['S', 'M', 'L', 'XL'],
     colors: prod.colors && prod.colors.length ? prod.colors : ['Standard'],

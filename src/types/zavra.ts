@@ -110,6 +110,7 @@ export interface WholesaleProduct {
   lead?: string;
   on?: boolean;
   imgs?: string[];
+  videos?: string[];
   ord?: number;
 }
 
