@@ -2,23 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   appendUniqueMedia,
+  buildCustomerPhoneEmail,
   buildOrderSmsText,
   buildOrderSmsUrl,
   calculateCartTotals,
   computeAdminSummary,
   computeDepartmentStats,
+  COUNTRY_DIAL_CODES,
   decodeFirestoreDocument,
   decodeFirestoreValue,
   DEFAULT_SUBCATEGORIES_BY_DEPT,
   discountPercent,
   filterAndSortProducts,
+  formatFriendlyAuthError,
   formatPrice,
+  getClientPaymentOptions,
   getSubcategoriesForDepartment,
   isAdminRouteMatch,
   matchProductToTileName,
   mergeLocalCatalogOverrides,
   mergeWholesaleHeroSlides,
   normalizeCatalogueKey,
+  normalizePhoneWithCountry,
   normalizeStoreCategories,
   parseCsvList,
   parseMediaVideoSource,
@@ -716,3 +721,80 @@ test('mergeLocalCatalogOverrides retains locally created preview products ahead 
   assert.equal(merged.length, 3);
   assert.equal(merged[0].id, 'local-1700001');
 });
+
+test('COUNTRY_DIAL_CODES, normalizePhoneWithCountry, and buildCustomerPhoneEmail handle international numbers', () => {
+  assert.ok(COUNTRY_DIAL_CODES.some((d) => d.code === '+91' && d.region === 'India'));
+  assert.ok(COUNTRY_DIAL_CODES.some((d) => d.code === '+44' && d.region === 'International'));
+  assert.ok(COUNTRY_DIAL_CODES.some((d) => d.code === '+1' && d.region === 'International'));
+  assert.ok(COUNTRY_DIAL_CODES.some((d) => d.code === '+49' && d.region === 'International'));
+
+  assert.equal(normalizePhoneWithCountry('+91', '9876543210'), '+91 9876543210');
+  assert.equal(normalizePhoneWithCountry('+44', '07911 123456'), '+44 07911123456');
+  assert.equal(normalizePhoneWithCountry('+91', '+1 415 555 0199'), '+1 415 555 0199');
+
+  assert.equal(buildCustomerPhoneEmail('+91', '9876543210'), '919876543210@phone.zavra.in');
+  assert.equal(buildCustomerPhoneEmail('+49', '1512 3456789'), '4915123456789@phone.zavra.in');
+});
+
+test('formatFriendlyAuthError hides raw Firebase error codes and suggests Sign In on existing email', () => {
+  const inUse = formatFriendlyAuthError(
+    { code: 'auth/email-already-in-use', message: 'Firebase: Error (auth/email-already-in-use).' },
+    'register',
+  );
+  assert.equal(inUse.suggestSwitchToLogin, true);
+  assert.equal(inUse.message.toLowerCase().includes('firebase:'), false);
+  assert.ok(inUse.message.toLowerCase().includes('sign in'));
+
+  const badPass = formatFriendlyAuthError({ code: 'auth/wrong-password' }, 'login');
+  assert.equal(badPass.suggestSwitchToLogin, undefined);
+  assert.ok(badPass.message.toLowerCase().includes('incorrect'));
+
+  const blocked = formatFriendlyAuthError({ code: 'auth/popup-blocked' }, 'login');
+  assert.ok(blocked.message.toLowerCase().includes('phone / whatsapp'));
+});
+
+test('getClientPaymentOptions shows customer-friendly methods without National/International/Razorpay branding', () => {
+  const indiaOpts = getClientPaymentOptions(false, {
+    codOn: true,
+    upiOn: true,
+    walletOn: true,
+    bankOn: true,
+  });
+  assert.ok(indiaOpts.some((o) => o.id === 'upi' && o.title.includes('UPI') && o.title.includes('Google Pay')));
+  assert.ok(indiaOpts.some((o) => o.id === 'cod' && o.title.includes('Cash on Delivery')));
+  assert.ok(indiaOpts.some((o) => o.id === 'cards-netbanking'));
+
+  const intlOpts = getClientPaymentOptions(true, { codOn: true, upiOn: true });
+  assert.ok(intlOpts.some((o) => o.id === 'paypal' && o.title.includes('PayPal')));
+  assert.ok(intlOpts.some((o) => o.id === 'intl-cards' && o.title.includes('Visa')));
+  assert.ok(intlOpts.some((o) => o.id === 'intl-wallet' && o.title.includes('Apple Pay')));
+
+  for (const opt of [...indiaOpts, ...intlOpts]) {
+    const joined = `${opt.title} ${opt.subtitle} ${opt.badge}`.toLowerCase();
+    assert.equal(joined.includes('national payment'), false);
+    assert.equal(joined.includes('razorpay'), false);
+    assert.equal(joined.startsWith('national ·'), false);
+    assert.equal(joined.startsWith('international ·'), false);
+  }
+});
+
+test('validateCheckoutForm accepts valid international phone when countryCode is non-India', () => {
+  assert.equal(
+    validateCheckoutForm(
+      {
+        name: 'Emma Watson',
+        phone: '7911123456',
+        countryCode: '+44',
+        address: '221B Baker St',
+        city: 'London',
+        state: 'Greater London',
+        pincode: 'NW1 6XE',
+        isInternational: true,
+      },
+      12000,
+      'paypal',
+    ),
+    null,
+  );
+});
+

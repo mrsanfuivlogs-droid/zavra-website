@@ -140,6 +140,7 @@ export interface CartEntry {
 
 export interface CheckoutFormInput {
   name: string;
+  countryCode?: string;
   phone: string;
   email?: string;
   address: string;

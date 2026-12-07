@@ -925,7 +925,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSlideNavigate(activeSlide?.link || '#ws-catalogue')}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-[#6a0d8a] to-[#d6246e] hover:opacity-95 text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] whitespace-nowrap shadow-sm flex-1 sm:flex-initial"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-[#059669] to-[#15803D] hover:from-[#047857] hover:to-[#166534] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] whitespace-nowrap shadow-sm flex-1 sm:flex-initial transition-colors"
                   >
                     <span>{activeSlide?.cta || 'Buy Now'}</span>
                     <ArrowRight className="w-4 h-4" />

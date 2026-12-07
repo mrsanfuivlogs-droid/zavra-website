@@ -1526,6 +1526,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     onToast(`SMS prepared for order #${orderId}`);
   };
 
+  const handleOrderCourierChange = async (orderId: string, courierName: string) => {
+    if (!courierName) return;
+    const patch: Partial<OrderRecord> = { selectedCourier: courierName };
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
+    logActivity('Delivery Partner Assigned', `Order #${orderId} → ${courierName}`, 'Order');
+    try {
+      await adminUpdateOrderRecord(orderId, patch);
+      onToast(`Delivery Partner set to ${courierName}`);
+    } catch (errObj) {
+      setSyncNotice(describeSyncResult(errObj));
+      onToast(`Assigned ${courierName} locally`);
+    }
+  };
+
   const handleUpdateReturnStatus = (id: string, nextStatus: ReturnRequest['status']) => {
     setReturns((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r)),
@@ -2378,6 +2392,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               expandedOrderId={expandedOrderId}
               currency={currency}
               orderStatuses={ORDER_STATUSES}
+              deliveryPartners={deliveryPartners}
               totalCustomersCount={customers.length}
               totalRevenueInr={summary.totalOrderRevenueInr}
               totalProductsCount={products.length}
@@ -2387,6 +2402,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               onSelectOrder={setExpandedOrderId}
               onRefreshOrders={() => void loadOrders()}
               onUpdateOrderStatus={(id, st) => void handleOrderStatusChange(id, st)}
+              onUpdateOrderCourier={(id, dp) => void handleOrderCourierChange(id, dp)}
               onDeleteOrder={(id) => void handleDeleteOrder(id)}
               onMarkSmsSent={(id, msg) => void handleMarkSmsSent(id, msg)}
             />

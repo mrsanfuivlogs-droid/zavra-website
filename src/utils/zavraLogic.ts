@@ -165,16 +165,236 @@ export function calculateCartTotals(
   };
 }
 
+export interface CountryDialCode {
+  code: string;
+  country: string;
+  flag: string;
+  region: 'India' | 'International';
+}
+
+export const COUNTRY_DIAL_CODES: CountryDialCode[] = [
+  { code: '+91', country: 'India', flag: '🇮🇳', region: 'India' },
+  { code: '+1', country: 'USA / Canada', flag: '🇺🇸', region: 'International' },
+  { code: '+44', country: 'United Kingdom', flag: '🇬🇧', region: 'International' },
+  { code: '+971', country: 'UAE', flag: '🇦🇪', region: 'International' },
+  { code: '+49', country: 'Germany (Europe)', flag: '🇩🇪', region: 'International' },
+  { code: '+33', country: 'France (Europe)', flag: '🇫🇷', region: 'International' },
+  { code: '+39', country: 'Italy (Europe)', flag: '🇮🇹', region: 'International' },
+  { code: '+34', country: 'Spain (Europe)', flag: '🇪🇸', region: 'International' },
+  { code: '+31', country: 'Netherlands (Europe)', flag: '🇳🇱', region: 'International' },
+  { code: '+41', country: 'Switzerland (Europe)', flag: '🇨🇭', region: 'International' },
+  { code: '+46', country: 'Sweden (Europe)', flag: '🇸🇪', region: 'International' },
+  { code: '+48', country: 'Poland (Europe)', flag: '🇵🇱', region: 'International' },
+  { code: '+880', country: 'Bangladesh', flag: '🇧🇩', region: 'International' },
+  { code: '+977', country: 'Nepal', flag: '🇳🇵', region: 'International' },
+  { code: '+94', country: 'Sri Lanka', flag: '🇱🇰', region: 'International' },
+  { code: '+966', country: 'Saudi Arabia', flag: '🇸🇦', region: 'International' },
+  { code: '+974', country: 'Qatar', flag: '🇶🇦', region: 'International' },
+  { code: '+965', country: 'Kuwait', flag: '🇰🇼', region: 'International' },
+  { code: '+968', country: 'Oman', flag: '🇴🇲', region: 'International' },
+  { code: '+61', country: 'Australia', flag: '🇦🇺', region: 'International' },
+  { code: '+64', country: 'New Zealand', flag: '🇳🇿', region: 'International' },
+  { code: '+65', country: 'Singapore', flag: '🇸🇬', region: 'International' },
+  { code: '+60', country: 'Malaysia', flag: '🇲🇾', region: 'International' },
+  { code: '+81', country: 'Japan', flag: '🇯🇵', region: 'International' },
+  { code: '+82', country: 'South Korea', flag: '🇰🇷', region: 'International' },
+  { code: '+27', country: 'South Africa', flag: '🇿🇦', region: 'International' },
+];
+
+export function normalizePhoneWithCountry(countryCode: string, localPhone: string): string {
+  const trimmedLocal = String(localPhone || '').trim();
+  if (!trimmedLocal) return '';
+  if (trimmedLocal.startsWith('+')) return trimmedLocal.replace(/\s+/g, ' ');
+  const digits = trimmedLocal.replace(/\D/g, '');
+  const cc = (countryCode || '+91').trim();
+  const cleanCc = cc.startsWith('+') ? cc : `+${cc.replace(/\D/g, '')}`;
+  return digits ? `${cleanCc} ${digits}` : '';
+}
+
+export function buildCustomerPhoneEmail(countryCode: string, localPhone: string): string {
+  const ccDigits = String(countryCode || '+91').replace(/\D/g, '') || '91';
+  const raw = String(localPhone || '').trim();
+  const localDigits = raw.startsWith('+')
+    ? raw.replace(/\D/g, '')
+    : `${ccDigits}${raw.replace(/\D/g, '')}`;
+  return `${localDigits}@phone.zavra.in`;
+}
+
+export function formatFriendlyAuthError(
+  err: unknown,
+  mode: 'login' | 'register',
+): { message: string; suggestSwitchToLogin?: boolean } {
+  const rawCode =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const rawMsg =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const combined = `${rawCode} ${rawMsg}`.toLowerCase();
+
+  if (combined.includes('email-already-in-use') || combined.includes('already-in-use')) {
+    return {
+      message:
+        mode === 'register'
+          ? 'This email or phone number already has a ZAVRA account. Please sign in with your password instead.'
+          : 'Account already exists. Please sign in.',
+      suggestSwitchToLogin: true,
+    };
+  }
+  if (
+    combined.includes('invalid-credential') ||
+    combined.includes('wrong-password') ||
+    combined.includes('invalid-login-credentials')
+  ) {
+    return {
+      message: 'Incorrect email/phone or password. Please check your details and try again.',
+    };
+  }
+  if (combined.includes('user-not-found')) {
+    return {
+      message: 'No account found with those details. Please switch to Create Account to register.',
+    };
+  }
+  if (combined.includes('weak-password')) {
+    return {
+      message: 'Please choose a stronger password with at least 6 characters.',
+    };
+  }
+  if (combined.includes('invalid-email')) {
+    return {
+      message: 'Please enter a valid email address or mobile number.',
+    };
+  }
+  if (combined.includes('too-many-requests')) {
+    return {
+      message: 'Too many sign-in attempts. Please wait a minute and try again.',
+    };
+  }
+  if (combined.includes('popup-closed-by-user') || combined.includes('cancelled-popup-request')) {
+    return {
+      message: 'Google sign-in window was closed before completing. You can try again or sign in with Phone / Email.',
+    };
+  }
+  if (combined.includes('popup-blocked') || combined.includes('operation-not-supported')) {
+    return {
+      message: 'Your browser blocked the Google popup. Please continue using Phone / WhatsApp or Email below.',
+    };
+  }
+  if (combined.includes('unauthorized-domain')) {
+    return {
+      message: 'Google sign-in is being verified for this browser window. Please use Phone / WhatsApp or Email to continue.',
+    };
+  }
+  if (combined.includes('network-request-failed')) {
+    return {
+      message: 'Network connection looks weak. Please check your internet and try again.',
+    };
+  }
+  return {
+    message:
+      mode === 'register'
+        ? 'Could not complete registration right now. Please check your details and try again.'
+        : 'Could not sign in right now. Please check your details and try again.',
+  };
+}
+
+export interface ClientPaymentOption {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  accent: 'emerald' | 'indigo' | 'amber' | 'sky' | 'rose';
+}
+
+export function getClientPaymentOptions(
+  isInternational: boolean,
+  siteConfig?: { codOn?: boolean; upiOn?: boolean; walletOn?: boolean; bankOn?: boolean },
+): ClientPaymentOption[] {
+  const opts: ClientPaymentOption[] = [];
+  if (!isInternational) {
+    if (siteConfig?.upiOn !== false) {
+      opts.push({
+        id: 'upi',
+        title: 'UPI · Google Pay · PhonePe',
+        subtitle: 'Instant payment with GPay, PhonePe, Paytm or any UPI app',
+        badge: 'Fastest',
+        accent: 'indigo',
+      });
+    }
+    if (siteConfig?.codOn !== false) {
+      opts.push({
+        id: 'cod',
+        title: 'Cash on Delivery (COD)',
+        subtitle: 'Pay securely by cash or UPI when your order arrives',
+        badge: 'Pay at Door',
+        accent: 'emerald',
+      });
+    }
+    if (siteConfig?.bankOn !== false || siteConfig?.walletOn !== false) {
+      opts.push({
+        id: 'cards-netbanking',
+        title: 'Credit / Debit Cards & NetBanking',
+        subtitle: 'Visa, Mastercard, RuPay & all major Indian banks',
+        badge: 'Cards / Bank',
+        accent: 'amber',
+      });
+    }
+    if (opts.length === 0) {
+      opts.push({
+        id: 'cod',
+        title: 'Cash on Delivery (COD)',
+        subtitle: 'Pay securely by cash or UPI when your order arrives',
+        badge: 'Pay at Door',
+        accent: 'emerald',
+      });
+    }
+  } else {
+    opts.push({
+      id: 'paypal',
+      title: 'PayPal',
+      subtitle: 'Pay globally with your PayPal wallet (USA, UK, Europe & Worldwide)',
+      badge: 'Global',
+      accent: 'sky',
+    });
+    opts.push({
+      id: 'intl-cards',
+      title: 'Credit / Debit Card (Visa · Mastercard · Amex)',
+      subtitle: 'International cards accepted across Europe, USA, UK, UAE & APAC',
+      badge: 'Cards',
+      accent: 'indigo',
+    });
+    opts.push({
+      id: 'intl-wallet',
+      title: 'Apple Pay / Google Pay & Bank Transfer',
+      subtitle: 'Express global wallet & SEPA / UK Faster Payments / Wire',
+      badge: 'Express',
+      accent: 'emerald',
+    });
+    if (siteConfig?.codOn !== false) {
+      opts.push({
+        id: 'cod',
+        title: 'Cash on Delivery ($400+ Orders)',
+        subtitle: 'Available on eligible international orders above $400',
+        badge: 'Select Regions',
+        accent: 'amber',
+      });
+    }
+  }
+  return opts;
+}
+
 export function validateCheckoutForm(
   input: CheckoutFormInput,
   subtotalInr: number,
   paymentMethod?: string,
 ): string | null {
   if (!input.name.trim()) return 'Please enter your full name.';
-  const phone = input.phone.trim();
-  if (input.isInternational) {
-    if (phone.length < 6) return 'Please enter a valid international phone number.';
-  } else if (!/^[6-9]\d{9}$/.test(phone)) {
+  const rawPhone = input.phone.trim();
+  const digitsOnly = rawPhone.replace(/\D/g, '');
+  const isIndiaDial = !input.countryCode || input.countryCode.trim() === '+91';
+  if (input.isInternational || !isIndiaDial) {
+    if (digitsOnly.length < 6) return 'Please enter a valid international phone number.';
+  } else if (!/^[6-9]\d{9}$/.test(digitsOnly)) {
     return 'Please enter a valid 10-digit Indian mobile number.';
   }
   if (!input.address.trim() || !input.city.trim() || !input.state.trim()) {

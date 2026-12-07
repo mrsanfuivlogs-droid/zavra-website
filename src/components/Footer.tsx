@@ -1,7 +1,7 @@
 import React from 'react';
 import type { SiteConfig } from '../types/zavra';
 import { BIZ } from '../data/zavraCatalog';
-import { buildWhatsAppUrl, withBase } from '../utils/zavraLogic';
+import { buildWhatsAppUrl } from '../utils/zavraLogic';
 
 interface FooterProps {
   siteConfig?: SiteConfig;
@@ -110,7 +110,7 @@ export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
               </a>
             </div>
             <div className="pt-2 text-[11px] text-[#E5DEC9]/65 leading-relaxed">
-              Accepted: Cash on Delivery (India ₹2,999+) · UPI · Visa · Mastercard · International Wire · Express Courier (DHL / FedEx / Delhivery / Blue Dart)
+              Accepted: Cash on Delivery · UPI · Google Pay · PhonePe · PayPal · Visa · Mastercard · Global Express Shipping
             </div>
           </div>
         </div>
@@ -139,12 +139,6 @@ export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
             >
               Contact Us
             </button>
-            <a
-              href={withBase('/admin.html')}
-              className="text-[#D4B679] hover:text-[#FAF8F4]"
-            >
-              Admin Portal
-            </a>
           </div>
         </div>
       </div>

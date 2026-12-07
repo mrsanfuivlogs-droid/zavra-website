@@ -124,7 +124,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <button
               type="button"
               onClick={() => (onBuyNow ? onBuyNow(product) : onOpen(product.id))}
-              className="py-2 px-2.5 rounded-lg bg-gradient-to-r from-[#B83B22] to-[#BE185D] hover:opacity-95 text-white text-[11px] font-semibold uppercase tracking-wider text-center transition-opacity shadow-xs"
+              className="py-2 px-2.5 rounded-lg bg-gradient-to-r from-[#059669] to-[#15803D] hover:from-[#047857] hover:to-[#166534] text-white text-[11px] font-semibold uppercase tracking-wider text-center transition-colors shadow-xs"
             >
               Buy Now
             </button>

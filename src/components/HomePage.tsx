@@ -201,7 +201,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleHeroAction(currentHero?.link || '#t-saree-collection')}
-                  className="inline-flex items-center justify-center gap-2 px-6 sm:px-7 py-3 bg-gradient-to-r from-[#B83B22] to-[#BE185D] hover:opacity-95 text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] rounded-full transition-opacity whitespace-nowrap shadow-sm flex-1 sm:flex-initial"
+                  className="inline-flex items-center justify-center gap-2 px-6 sm:px-7 py-3 bg-gradient-to-r from-[#059669] to-[#15803D] hover:from-[#047857] hover:to-[#166534] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] rounded-full transition-colors whitespace-nowrap shadow-sm flex-1 sm:flex-initial"
                 >
                   <span>{currentHero?.cta || 'Buy Now'}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -618,7 +618,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               ? onBuyNow(linkedProduct)
                               : onNavigate(`p-${item.id}`)
                           }
-                          className="py-2 px-2.5 rounded-lg bg-gradient-to-r from-[#9D174D] to-[#7E22CE] text-white text-[11px] font-semibold uppercase tracking-wider text-center hover:opacity-95"
+                          className="py-2 px-2.5 rounded-lg bg-gradient-to-r from-[#059669] to-[#15803D] hover:from-[#047857] hover:to-[#166534] text-white text-[11px] font-semibold uppercase tracking-wider text-center transition-colors"
                         >
                           Buy Now
                         </button>

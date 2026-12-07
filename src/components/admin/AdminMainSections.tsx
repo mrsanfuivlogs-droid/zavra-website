@@ -43,6 +43,7 @@ import type {
   AdminSectionTab,
   CategoryGroup,
   CurrencyCode,
+  DeliveryPartner,
   OrderRecord,
   Product,
   SiteConfig,
@@ -920,6 +921,7 @@ interface OrdersManagementViewProps {
   expandedOrderId: string | null;
   currency: CurrencyCode;
   orderStatuses: string[];
+  deliveryPartners: DeliveryPartner[];
   totalCustomersCount: number;
   totalRevenueInr: number;
   totalProductsCount: number;
@@ -929,6 +931,7 @@ interface OrdersManagementViewProps {
   onSelectOrder: (id: string) => void;
   onRefreshOrders: () => void;
   onUpdateOrderStatus: (orderId: string, nextStatus: string) => void;
+  onUpdateOrderCourier: (orderId: string, courierName: string) => void;
   onDeleteOrder: (orderId: string) => void;
   onMarkSmsSent: (orderId: string, smsMessage: string) => void;
 }
@@ -941,6 +944,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
   expandedOrderId,
   currency,
   orderStatuses,
+  deliveryPartners,
   totalCustomersCount,
   totalRevenueInr,
   totalProductsCount,
@@ -950,6 +954,7 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
   onSelectOrder,
   onRefreshOrders,
   onUpdateOrderStatus,
+  onUpdateOrderCourier,
   onDeleteOrder,
   onMarkSmsSent,
 }) => {
@@ -1360,6 +1365,25 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                     {orderStatuses.map((s) => (
                       <option key={s} value={s}>
                         {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#4E426B] mb-1">
+                    Assign Delivery Partner (Admin Choice)
+                  </label>
+                  <select
+                    aria-label={`Assign delivery partner for order ${selectedOrder.id}`}
+                    value={selectedOrder.selectedCourier || ''}
+                    onChange={(e) => onUpdateOrderCourier(selectedOrder.id, e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] font-semibold"
+                  >
+                    <option value="">Select Courier / Post Office / Dak</option>
+                    {deliveryPartners.map((dp) => (
+                      <option key={dp.id} value={dp.name}>
+                        {dp.name} ({dp.region} · ₹{dp.baseRateInr})
                       </option>
                     ))}
                   </select>

@@ -5,6 +5,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signOut,
   updateProfile,
@@ -715,9 +717,51 @@ export async function adminSaveAdminExt(payload: Record<string, unknown>): Promi
   await setDoc(doc(db, 'store', 'adminExt'), { ...payload, updatedAt: Date.now() }, { merge: true });
 }
 
+export interface CustomerLocalProfile {
+  name: string;
+  countryCode: string;
+  phone: string;
+  email: string;
+  via: 'phone' | 'whatsapp' | 'email' | 'google';
+}
+
+const CUSTOMER_PROFILE_KEY = 'zv_customer_profile_v1';
+
+export function saveCustomerLocalProfile(profile: CustomerLocalProfile): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(CUSTOMER_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readCustomerLocalProfile(): CustomerLocalProfile | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(CUSTOMER_PROFILE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as CustomerLocalProfile;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCustomerLocalProfile(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(CUSTOMER_PROFILE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
   try {
     const { auth } = ensureAppAndAuth();
+    getRedirectResult(auth).catch(() => {
+      // Ignore non-fatal redirect errors on initial load
+    });
     return onAuthStateChanged(auth, cb);
   } catch {
     return () => {};
@@ -745,12 +789,30 @@ export async function registerWithEmail(
 
 export async function loginWithGoogle(): Promise<User> {
   const { auth } = ensureAppAndAuth();
-  const res = await signInWithPopup(auth, new GoogleAuthProvider());
-  return res.user;
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    const res = await signInWithPopup(auth, provider);
+    return res.user;
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, provider);
+    }
+    throw err;
+  }
 }
 
 export async function logoutUser(): Promise<void> {
+  clearCustomerLocalProfile();
   const { auth } = ensureAppAndAuth();
   await signOut(auth);
 }
+
 

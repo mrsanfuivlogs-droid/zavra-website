@@ -411,7 +411,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               onClick={() =>
                 onAddToCart(product, selectedSize, selectedColor, qty, true)
               }
-              className="w-full h-11 bg-[#B08B45] text-[#FAF8F4] hover:bg-[#9C7838] text-xs font-semibold uppercase tracking-[0.18em] transition-colors"
+              className="w-full h-11 rounded-lg bg-gradient-to-r from-[#059669] to-[#15803D] hover:from-[#047857] hover:to-[#166534] text-white text-xs font-semibold uppercase tracking-[0.18em] transition-colors shadow-sm"
             >
               Buy Now · Proceed to Checkout
             </button>
