@@ -573,6 +573,7 @@ export default function App() {
           currency={currency}
           user={user}
           siteConfig={siteConfig}
+          onRemoveEntry={handleRemoveCartEntry}
           onOrderComplete={() => setCart([])}
           onNavigate={navigate}
           onToast={showToast}

@@ -22,6 +22,7 @@ import {
   updateDoc,
   deleteDoc,
   addDoc,
+  getDoc,
   getDocs,
   type Firestore,
 } from 'firebase/firestore';
@@ -50,6 +51,11 @@ import {
   normalizeStoreCategories,
   withBase,
 } from '../utils/zavraLogic';
+import {
+  ADMIN_VAULT_STORAGE_KEY,
+  type AdminSecurityVault,
+  normalizeEmailList,
+} from '../utils/adminSecurity';
 
 // Connected to the user's live ZAVRA Firebase project (zavra-7ee42)
 export const FB_CFG = {
@@ -175,7 +181,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   featOffers: true,
   featNotif: true,
   autoSmsOnOrder: true,
-  freeDeliveryThresholdInr: 1499,
+  freeDeliveryThresholdInr: 999,
 };
 
 export interface StoreSnapshot {
@@ -717,12 +723,88 @@ export async function adminSaveAdminExt(payload: Record<string, unknown>): Promi
   await setDoc(doc(db, 'store', 'adminExt'), { ...payload, updatedAt: Date.now() }, { merge: true });
 }
 
+export function readLocalAdminVault(): AdminSecurityVault | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(ADMIN_VAULT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AdminSecurityVault>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      pinSalt: String(parsed.pinSalt || ''),
+      pinHash: String(parsed.pinHash || ''),
+      allowedEmails: Array.isArray(parsed.allowedEmails)
+        ? normalizeEmailList(parsed.allowedEmails)
+        : [],
+      updatedAt: Number(parsed.updatedAt || 0),
+      updatedBy: parsed.updatedBy ? String(parsed.updatedBy) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalAdminVault(vault: AdminSecurityVault): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(ADMIN_VAULT_STORAGE_KEY, JSON.stringify(vault));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function saveAdminSecurityVault(vault: AdminSecurityVault): Promise<void> {
+  writeLocalAdminVault(vault);
+  try {
+    const { db, auth } = getFirebase();
+    if (auth.currentUser) {
+      await setDoc(doc(db, 'store', 'adminSecurity'), vault, { merge: true });
+    }
+  } catch {
+    // Keep local vault active if cloud write is restricted
+  }
+}
+
+export async function loadAdminSecurityVault(): Promise<AdminSecurityVault | null> {
+  const localVault = readLocalAdminVault();
+  try {
+    const { db, auth } = getFirebase();
+    if (!auth.currentUser) {
+      return localVault;
+    }
+    const snap = await getDoc(doc(db, 'store', 'adminSecurity'));
+    if (!snap.exists()) return localVault;
+    const d = snap.data() as Record<string, unknown>;
+    const cloudVault: AdminSecurityVault = {
+      pinSalt: String(d.pinSalt || localVault?.pinSalt || ''),
+      pinHash: String(d.pinHash || localVault?.pinHash || ''),
+      allowedEmails: Array.isArray(d.allowedEmails)
+        ? normalizeEmailList(d.allowedEmails as string[])
+        : localVault?.allowedEmails || [],
+      updatedAt: Number(d.updatedAt || localVault?.updatedAt || 0),
+      updatedBy: d.updatedBy ? String(d.updatedBy) : localVault?.updatedBy,
+    };
+    if (cloudVault.pinHash || cloudVault.allowedEmails.length > 0) {
+      writeLocalAdminVault(cloudVault);
+    }
+    return cloudVault;
+  } catch {
+    return localVault;
+  }
+}
+
 export interface CustomerLocalProfile {
   name: string;
   countryCode: string;
   phone: string;
   email: string;
   via: 'phone' | 'whatsapp' | 'email' | 'google';
+  address?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  isInternational?: boolean;
+  saveAddressForFuture?: boolean;
 }
 
 const CUSTOMER_PROFILE_KEY = 'zv_customer_profile_v1';

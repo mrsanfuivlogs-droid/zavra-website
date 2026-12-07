@@ -1092,6 +1092,13 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                     </p>
                   )}
 
+                  {o.couponCode && (
+                    <p className="text-[11px] text-emerald-700 font-semibold">
+                      Coupon: {o.couponCode}
+                      {o.discountInr ? ` (−${formatPrice(o.discountInr, currency)})` : ''}
+                    </p>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1">
                     <a
                       href={`tel:${o.phone}`}
@@ -1347,6 +1354,15 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
               </div>
 
               <div className="border-t border-[#F0EBFC] pt-3 space-y-2.5">
+                {selectedOrder.couponCode && (
+                  <div className="flex justify-between text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    <span>Coupon ({selectedOrder.couponCode})</span>
+                    <span className="font-mono">
+                      −{formatPrice(selectedOrder.discountInr || 0, currency)}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex justify-between font-bold text-sm text-[#1F1638]">
                   <span>Total ({selectedOrder.pay})</span>
                   <span className="font-mono text-[#5B21B6]">

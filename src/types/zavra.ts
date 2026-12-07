@@ -167,6 +167,8 @@ export interface OrderRecord {
   ts: number;
   region?: 'India' | 'International';
   selectedCourier?: string;
+  couponCode?: string;
+  discountInr?: number;
   smsSent?: boolean;
   smsMessage?: string;
   smsSentAt?: number;
@@ -216,6 +218,7 @@ export interface SiteConfig {
   metaKeywords?: string;
   maintenanceMode?: boolean;
   freeDeliveryThresholdInr?: number;
+  adminPinTimeoutMin?: number;
   logoUrl?: string;
 }
 

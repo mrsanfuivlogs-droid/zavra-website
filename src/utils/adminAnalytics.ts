@@ -313,6 +313,20 @@ export const INITIAL_COUPONS: CouponCode[] = [
     usedCount: 19,
     active: true,
   },
+  {
+    id: 'cpn-5',
+    code: 'WELCOME10',
+    discountType: 'percent',
+    discountValue: 10,
+    minOrderInr: 999,
+    maxDiscountInr: 500,
+    regionScope: 'All',
+    channelScope: 'Retail',
+    expiryDate: '2026-12-31',
+    usageLimit: 1000,
+    usedCount: 24,
+    active: true,
+  },
 ];
 
 export const INITIAL_MARKETING_LINKS: MarketingLink[] = [
@@ -935,7 +949,7 @@ export const INITIAL_ACTIVITY_LOG: AdminActivityEntry[] = [
     id: 'act-2',
     actor: 'Super Admin',
     action: 'Payment Gateways Verified',
-    details: 'Razorpay India, Stripe Global, UPI & COD switches active',
+    details: 'UPI (GPay, PhonePe, Paytm), Cards, PayPal & COD switches active',
     category: 'Settings',
     ts: Date.now() - 1000 * 60 * 48,
     read: true,

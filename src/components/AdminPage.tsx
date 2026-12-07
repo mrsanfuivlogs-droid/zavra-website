@@ -28,6 +28,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Star,
@@ -87,10 +88,13 @@ import {
   adminUpdateOrderRecord,
   adminUpdateOrderStatus,
   LIVE_ORDERS_STORAGE_KEY,
+  loadAdminSecurityVault,
   loginWithEmail,
   loginWithGoogle,
   logoutUser,
+  readLocalAdminVault,
   readLocalLiveOrders,
+  saveAdminSecurityVault,
 } from '../services/firebaseService';
 import {
   appendUniqueMedia,
@@ -118,8 +122,21 @@ import {
   INITIAL_PAYMENT_GATEWAYS,
   mergeRequiredLogisticsDefaults,
 } from '../utils/adminAnalytics';
+import {
+  ADMIN_IDLE_TIMEOUT_MS,
+  ADMIN_LOCKOUT_MS,
+  ADMIN_MAX_FAILED_ATTEMPTS,
+  type AdminSecurityVault,
+  computeLockoutRemainingMs,
+  generateSecuritySalt,
+  hashSecurityPin,
+  isAuthorizedAdminEmail,
+  normalizeEmailList,
+  validateAdminPinSetup,
+  verifySecurityPin,
+} from '../utils/adminSecurity';
 import { ZavraShoppingLogo } from './admin/ZavraLogo';
-import { AdminLoginScreen } from './admin/AdminLoginScreen';
+import { AdminLoginScreen, type AdminGateMode } from './admin/AdminLoginScreen';
 import {
   AdminDashboardOverview,
   OrdersManagementView,
@@ -169,7 +186,6 @@ interface AdminPageProps {
 }
 
 const ADMIN_EXT_STORAGE_KEY = 'zv_admin_ext_v1';
-const ADMIN_SESSION_PREVIEW_KEY = 'zv_admin_preview_v1';
 
 const ORDER_STATUSES = [
   'Pending',
@@ -291,13 +307,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [globalSearch, setGlobalSearch] = useState('');
   const [inspectingProduct, setInspectingProduct] = useState<Product | null>(null);
 
-  const [previewBypass, setPreviewBypass] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') return true;
-    }
-    return readLocalJson<boolean>(ADMIN_SESSION_PREVIEW_KEY, false);
-  });
+  // Strict in-memory admin unlock state (never persisted in URL/localStorage so panel never auto-opens)
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminVault, setAdminVault] = useState<AdminSecurityVault | null>(() =>
+    readLocalAdminVault(),
+  );
+  const [failedGateAttempts, setFailedGateAttempts] = useState(0);
+  const [lockoutUntilMs, setLockoutUntilMs] = useState<number | null>(null);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
 
   // Auth gate inputs
   const [loginEmail, setLoginEmail] = useState('');
@@ -419,9 +436,81 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     activityLog,
   ]);
 
+  // Clear any legacy preview bypass key on mount, and sync owner PIN vault once signed in
   useEffect(() => {
-    writeLocalJson(ADMIN_SESSION_PREVIEW_KEY, previewBypass);
-  }, [previewBypass]);
+    try {
+      localStorage.removeItem('zv_admin_preview_v1');
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user?.email) return;
+    let mounted = true;
+    void loadAdminSecurityVault().then((vault) => {
+      if (mounted && vault) {
+        setAdminVault(vault);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [user?.email]);
+
+  const isAuthorizedOwner = Boolean(
+    user?.email && isAuthorizedAdminEmail(user.email, adminVault?.allowedEmails || []),
+  );
+
+  // Immediately lock admin panel whenever user signs out or changes to a non-owner account
+  useEffect(() => {
+    if (!user || !isAuthorizedOwner) {
+      setAdminUnlocked(false);
+    }
+  }, [user, isAuthorizedOwner]);
+
+  // Countdown ticker for PIN/login lockout cooldown
+  useEffect(() => {
+    if (!lockoutUntilMs) {
+      setLockoutSeconds(0);
+      return;
+    }
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((lockoutUntilMs - Date.now()) / 1000));
+      setLockoutSeconds(remaining);
+      if (remaining <= 0) {
+        setLockoutUntilMs(null);
+        setFailedGateAttempts(0);
+      }
+    };
+    updateRemaining();
+    const intervalId = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [lockoutUntilMs]);
+
+  // Auto-lock admin panel after 15 minutes of inactivity
+  useEffect(() => {
+    if (!adminUnlocked) return;
+    let idleTimer: number | undefined;
+    const resetIdleTimer = () => {
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        setAdminUnlocked(false);
+        onToast('Admin panel auto-locked after inactivity');
+      }, ADMIN_IDLE_TIMEOUT_MS);
+    };
+    resetIdleTimer();
+    const events: Array<keyof WindowEventMap> = ['mousemove', 'keydown', 'pointerdown', 'scroll'];
+    for (const ev of events) {
+      window.addEventListener(ev, resetIdleTimer, { passive: true });
+    }
+    return () => {
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      for (const ev of events) {
+        window.removeEventListener(ev, resetIdleTimer);
+      }
+    };
+  }, [adminUnlocked, onToast]);
 
   // Live Orders state
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -566,10 +655,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   useEffect(() => {
-    if (user || previewBypass) {
+    if (user && isAuthorizedOwner && adminUnlocked) {
       void loadOrders();
     }
-  }, [user, previewBypass]);
+  }, [user, isAuthorizedOwner, adminUnlocked]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1676,15 +1765,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // --- Auth Gate handlers ---
+  // --- Strict 2-Layer Admin Security Gate Handlers ---
+  const triggerFailedGateAttempt = () => {
+    const nextAttempts = failedGateAttempts + 1;
+    setFailedGateAttempts(nextAttempts);
+    const remainingMs = computeLockoutRemainingMs(nextAttempts, Date.now());
+    if (remainingMs > 0 || nextAttempts >= ADMIN_MAX_FAILED_ATTEMPTS) {
+      setLockoutUntilMs(Date.now() + ADMIN_LOCKOUT_MS);
+    }
+  };
+
   const handleAdminEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutSeconds > 0) return;
     setAuthError(null);
+    const emailClean = loginEmail.trim().toLowerCase();
+    if (!isAuthorizedAdminEmail(emailClean, adminVault?.allowedEmails || [])) {
+      triggerFailedGateAttempt();
+      setAuthError('Access denied: This email is not in the authorized ZAVRA owner list.');
+      return;
+    }
     setAuthBusy(true);
     try {
-      await loginWithEmail(loginEmail.trim(), loginPassword);
-      onToast('Signed in to ZAVRA Admin');
+      await loginWithEmail(emailClean, loginPassword);
+      setFailedGateAttempts(0);
+      setLockoutUntilMs(null);
+      onToast('Owner verified — complete Security PIN verification to enter');
     } catch (errObj) {
+      triggerFailedGateAttempt();
       setAuthError(errObj instanceof Error ? errObj.message : 'Sign-in failed.');
     } finally {
       setAuthBusy(false);
@@ -1692,11 +1800,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   const handleAdminGoogleLogin = async () => {
+    if (lockoutSeconds > 0) return;
     setAuthError(null);
     setAuthBusy(true);
     try {
-      await loginWithGoogle();
-      onToast('Signed in with Google');
+      const signedIn = await loginWithGoogle();
+      if (!isAuthorizedAdminEmail(signedIn.email, adminVault?.allowedEmails || [])) {
+        setAuthError('Access denied: Customer Google accounts cannot access ZAVRA Admin.');
+      } else {
+        setFailedGateAttempts(0);
+        setLockoutUntilMs(null);
+        onToast('Owner Google account verified — verify Security PIN');
+      }
     } catch (errObj) {
       setAuthError(errObj instanceof Error ? errObj.message : 'Google sign-in failed.');
     } finally {
@@ -1704,19 +1819,148 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // Unauthenticated Login Page inside Admin
-  if (!user && !previewBypass) {
+  const handleSetupPin = async (pin: string, confirmPin: string) => {
+    setAuthError(null);
+    const validationErr = validateAdminPinSetup(pin, confirmPin);
+    if (validationErr) {
+      setAuthError(validationErr);
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const salt = generateSecuritySalt();
+      const pinHash = await hashSecurityPin(pin, salt);
+      const nextVault: AdminSecurityVault = {
+        pinSalt: salt,
+        pinHash,
+        allowedEmails: adminVault?.allowedEmails || [],
+        updatedAt: Date.now(),
+        updatedBy: user?.email || 'Owner',
+      };
+      await saveAdminSecurityVault(nextVault);
+      setAdminVault(nextVault);
+      setFailedGateAttempts(0);
+      setLockoutUntilMs(null);
+      setAdminUnlocked(true);
+      logActivity('Owner PIN Vault Activated', 'Two-layer owner PIN lock configured', 'Settings');
+      onToast('Owner Security PIN lock activated');
+    } catch (errObj) {
+      setAuthError(errObj instanceof Error ? errObj.message : 'Could not save Security PIN.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleVerifyPin = async (pin: string) => {
+    if (lockoutSeconds > 0 || !adminVault?.pinHash) return;
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const ok = await verifySecurityPin(pin, adminVault.pinSalt, adminVault.pinHash);
+      if (!ok) {
+        triggerFailedGateAttempt();
+        setAuthError('Incorrect Owner Security PIN.');
+        return;
+      }
+      setFailedGateAttempts(0);
+      setLockoutUntilMs(null);
+      setAdminUnlocked(true);
+      onToast('Admin panel unlocked');
+    } catch {
+      setAuthError('Security verification failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleUpdateAdminPin = async (
+    currentPin: string,
+    newPin: string,
+    confirmPin: string,
+  ): Promise<string | null> => {
+    if (adminVault?.pinHash) {
+      const validCurrent = await verifySecurityPin(
+        currentPin,
+        adminVault.pinSalt,
+        adminVault.pinHash,
+      );
+      if (!validCurrent) {
+        return 'Current Security PIN is incorrect.';
+      }
+    }
+    const validationErr = validateAdminPinSetup(newPin, confirmPin);
+    if (validationErr) return validationErr;
+
+    const salt = generateSecuritySalt();
+    const pinHash = await hashSecurityPin(newPin, salt);
+    const nextVault: AdminSecurityVault = {
+      pinSalt: salt,
+      pinHash,
+      allowedEmails: adminVault?.allowedEmails || [],
+      updatedAt: Date.now(),
+      updatedBy: user?.email || 'Owner',
+    };
+    await saveAdminSecurityVault(nextVault);
+    setAdminVault(nextVault);
+    logActivity('Owner PIN Changed', 'Updated two-layer Admin Security PIN', 'Settings');
+    onToast('Admin Security PIN updated');
+    return null;
+  };
+
+  const handleUpdateAllowedEmails = async (emails: string[]) => {
+    const clean = normalizeEmailList(emails);
+    const nextVault: AdminSecurityVault = {
+      pinSalt: adminVault?.pinSalt || '',
+      pinHash: adminVault?.pinHash || '',
+      allowedEmails: clean,
+      updatedAt: Date.now(),
+      updatedBy: user?.email || 'Owner',
+    };
+    await saveAdminSecurityVault(nextVault);
+    setAdminVault(nextVault);
+    logActivity('Owner Allowlist Updated', `${clean.length} additional owner email(s) saved`, 'Settings');
+    onToast('Authorized admin email list saved');
+  };
+
+  const handleLockAdminPanel = () => {
+    setAdminUnlocked(false);
+    setAuthError(null);
+    onToast('Admin panel locked');
+  };
+
+  const handleAdminSignOut = () => {
+    setAdminUnlocked(false);
+    setAuthError(null);
+    void logoutUser();
+    onToast('Signed out & locked Admin Panel');
+  };
+
+  const gateMode: AdminGateMode = !user
+    ? 'login'
+    : !isAuthorizedOwner
+      ? 'denied'
+      : !adminVault?.pinHash
+        ? 'pin-setup'
+        : 'pin-verify';
+
+  // Strictly block automatic entry into Admin Panel until both Owner Auth & PIN Lock pass
+  if (!user || !isAuthorizedOwner || !adminUnlocked) {
     return (
       <AdminLoginScreen
+        gateMode={gateMode}
+        signedInEmail={user?.email}
         loginEmail={loginEmail}
         loginPassword={loginPassword}
         authBusy={authBusy}
         authError={authError}
+        lockoutSeconds={lockoutSeconds}
         onEmailChange={setLoginEmail}
         onPasswordChange={setLoginPassword}
-        onSubmitEmail={handleAdminEmailLogin}
+        onSubmitEmail={(e) => void handleAdminEmailLogin(e)}
         onGoogleLogin={() => void handleAdminGoogleLogin()}
-        onEnterPreview={() => setPreviewBypass(true)}
+        onSetupPin={handleSetupPin}
+        onVerifyPin={handleVerifyPin}
+        onSignOut={handleAdminSignOut}
         onNavigate={onNavigate}
       />
     );
@@ -1961,20 +2205,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           );
         })}
 
-        {/* Logout inside Nav */}
+        {/* Lock & Logout inside Nav */}
         <button
           type="button"
-          onClick={() => {
-            if (user) {
-              void logoutUser();
-              onToast('Signed out of Admin');
-            }
-            setPreviewBypass(false);
-          }}
+          onClick={handleLockAdminPanel}
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl font-semibold text-amber-200 hover:bg-white/10 hover:text-white transition-colors"
+        >
+          <Lock className="w-4 h-4" />
+          <span>Lock Panel</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleAdminSignOut}
           className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl font-semibold text-rose-200 hover:bg-rose-500/20 hover:text-white transition-colors"
         >
-          {user ? <LogOut className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-          <span>{user ? 'Logout' : 'Lock Session'}</span>
+          <LogOut className="w-4 h-4" />
+          <span>Logout</span>
         </button>
       </nav>
 
@@ -2024,20 +2271,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <Menu className="w-4 h-4" />
             </button>
 
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap ${
-                user || fromFirebase
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-[#F5F0FF] text-[#5B21B6] border border-[#E5DCFA]'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  user || fromFirebase ? 'bg-emerald-500' : 'bg-[#7C3AED]'
-                }`}
-              />
-              <span>{user || fromFirebase ? 'Admin Online' : 'Preview Online'}</span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Owner Verified</span>
             </span>
+
+            <button
+              type="button"
+              onClick={handleLockAdminPanel}
+              aria-label="Lock Admin Panel"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-semibold text-amber-800 whitespace-nowrap"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lock</span>
+            </button>
 
             <button
               type="button"
@@ -2530,11 +2777,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <AdminProfileView
               user={user}
               fromFirebase={fromFirebase}
+              allowedEmails={adminVault?.allowedEmails || []}
+              hasPinConfigured={Boolean(adminVault?.pinHash)}
+              onChangePin={handleUpdateAdminPin}
+              onUpdateAllowedEmails={handleUpdateAllowedEmails}
+              onLockPanel={handleLockAdminPanel}
               onRefreshStore={handleRefreshAll}
-              onSignOut={() => {
-                if (user) void logoutUser();
-                setPreviewBypass(false);
-              }}
+              onSignOut={handleAdminSignOut}
               onNavigateStorefront={() => onNavigate('')}
               onToast={onToast}
             />

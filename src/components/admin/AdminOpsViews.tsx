@@ -7,17 +7,21 @@ import {
   Download,
   ExternalLink,
   Headphones,
+  KeyRound,
   Lock,
   Mail,
   MessageSquare,
   PackageCheck,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
   Shield,
   ShieldBan,
+  ShieldCheck,
   Sparkles,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -38,6 +42,7 @@ import {
   filterSupportTickets,
 } from '../../utils/adminAnalytics';
 import { buildWhatsAppUrl, formatPrice, withBase } from '../../utils/zavraLogic';
+import { DEFAULT_ADMIN_EMAILS, normalizeEmailList } from '../../utils/adminSecurity';
 import { AdminKpiStrip } from './AdminKpiStrip';
 
 // 1. CUSTOMERS MANAGEMENT VIEW
@@ -1062,6 +1067,11 @@ export const NotificationsActivityView: React.FC<NotificationsActivityViewProps>
 interface AdminProfileViewProps {
   user: User | null;
   fromFirebase: boolean;
+  allowedEmails: string[];
+  hasPinConfigured: boolean;
+  onChangePin: (currentPin: string, newPin: string, confirmPin: string) => Promise<string | null>;
+  onUpdateAllowedEmails: (emails: string[]) => Promise<void>;
+  onLockPanel: () => void;
   onRefreshStore: () => Promise<void>;
   onSignOut: () => void;
   onNavigateStorefront: () => void;
@@ -1071,6 +1081,11 @@ interface AdminProfileViewProps {
 export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
   user,
   fromFirebase,
+  allowedEmails,
+  hasPinConfigured,
+  onChangePin,
+  onUpdateAllowedEmails,
+  onLockPanel,
   onRefreshStore,
   onSignOut,
   onNavigateStorefront,
@@ -1081,90 +1096,225 @@ export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
   );
   const [adminPhone, setAdminPhone] = useState('+91 98300 00000');
 
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const [newOwnerEmail, setNewOwnerEmail] = useState('');
+  const [allowlistBusy, setAllowlistBusy] = useState(false);
+
+  const handlePinUpdateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError(null);
+    setPinSaving(true);
+    try {
+      const err = await onChangePin(currentPin, newPin, confirmPin);
+      if (err) {
+        setPinError(err);
+      } else {
+        setCurrentPin('');
+        setNewPin('');
+        setConfirmPin('');
+      }
+    } finally {
+      setPinSaving(false);
+    }
+  };
+
+  const handleAddOwnerEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newOwnerEmail.trim().toLowerCase();
+    if (!clean || !clean.includes('@')) {
+      onToast('Enter a valid owner email address');
+      return;
+    }
+    if (DEFAULT_ADMIN_EMAILS.includes(clean) || allowedEmails.includes(clean)) {
+      onToast('Email is already authorized');
+      setNewOwnerEmail('');
+      return;
+    }
+    setAllowlistBusy(true);
+    try {
+      await onUpdateAllowedEmails(normalizeEmailList([...allowedEmails, clean]));
+      setNewOwnerEmail('');
+    } finally {
+      setAllowlistBusy(false);
+    }
+  };
+
+  const handleRemoveOwnerEmail = async (email: string) => {
+    const clean = email.toLowerCase();
+    if (clean === user?.email?.toLowerCase()) {
+      onToast('Cannot remove the currently signed-in owner email');
+      return;
+    }
+    setAllowlistBusy(true);
+    try {
+      await onUpdateAllowedEmails(allowedEmails.filter((item) => item.toLowerCase() !== clean));
+    } finally {
+      setAllowlistBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-[#1F1638]">Admin Profile &amp; Security</h1>
         <p className="text-xs text-[#6B5F86]">
-          Manage your ZAVRA owner identity, Firebase cloud session &amp; storefront access
+          Manage your two-layer Owner Security PIN, authorized admin emails &amp; storefront access
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-white border border-[#EAE5FA] rounded-2xl p-6 shadow-xs space-y-5">
-          <div className="flex items-center gap-4 pb-4 border-b border-[#F0EBFC]">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#7C3AED] to-[#5B21B6] text-white flex items-center justify-center text-2xl font-bold shadow-md">
-              {(adminDisplayName[0] || 'Z').toUpperCase()}
+        <div className="lg:col-span-7 space-y-5">
+          <div className="bg-white border border-[#EAE5FA] rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="flex items-center gap-4 pb-4 border-b border-[#F0EBFC]">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#7C3AED] to-[#5B21B6] text-white flex items-center justify-center text-2xl font-bold shadow-md">
+                {(adminDisplayName[0] || 'Z').toUpperCase()}
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-[#1F1638]">{adminDisplayName}</h2>
+                <p className="text-xs text-[#6B5F86]">
+                  {user?.email || 'Owner Account'}
+                </p>
+                <span className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>Owner Verified · Two-Layer Lock Active</span>
+                </span>
+              </div>
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-[#1F1638]">{adminDisplayName}</h2>
-              <p className="text-xs text-[#6B5F86]">
-                {user?.email || 'Preview Mode (Sign in to push live changes to Firestore)'}
-              </p>
-              <span
-                className={`inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                  user ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                <Shield className="w-3 h-3" />
-                {user ? 'Verified Firebase Admin' : 'Local Preview Session'}
-              </span>
-            </div>
-          </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onToast('Admin profile preferences saved');
-            }}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs"
-          >
-            <div>
-              <label className="block font-semibold text-[#4E426B] mb-1">Display Name</label>
-              <input
-                type="text"
-                value={adminDisplayName}
-                onChange={(e) => setAdminDisplayName(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#4E426B] mb-1">Email Address</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#8E82A8] absolute left-3 top-1/2 -translate-y-1/2" />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onToast('Admin profile preferences saved');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs"
+            >
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">Display Name</label>
                 <input
-                  type="email"
-                  disabled
-                  value={user?.email || 'mrsanfuivlogs@gmail.com'}
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#E5DCFA] bg-slate-50 text-[#6B5F86]"
+                  type="text"
+                  value={adminDisplayName}
+                  onChange={(e) => setAdminDisplayName(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
                 />
               </div>
-            </div>
-            <div>
-              <label className="block font-semibold text-[#4E426B] mb-1">Contact Phone</label>
-              <input
-                type="text"
-                value={adminPhone}
-                onChange={(e) => setAdminPhone(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#4E426B] mb-1">Cloud Connection</label>
-              <div className="h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] flex items-center gap-2 font-semibold text-[#5B21B6]">
-                <Lock className="w-3.5 h-3.5" />
-                <span>{fromFirebase ? 'Firestore Connected (zavra-7ee42)' : 'Local Sync Mode'}</span>
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">Email Address</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#8E82A8] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    disabled
+                    value={user?.email || 'mrsanfuivlogs@gmail.com'}
+                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#E5DCFA] bg-slate-50 text-[#6B5F86]"
+                  />
+                </div>
               </div>
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">Contact Phone</label>
+                <input
+                  type="text"
+                  value={adminPhone}
+                  onChange={(e) => setAdminPhone(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">Cloud Connection</label>
+                <div className="h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] flex items-center gap-2 font-semibold text-[#5B21B6]">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{fromFirebase ? 'Firestore Connected (zavra-7ee42)' : 'Local Sync Mode'}</span>
+                </div>
+              </div>
+              <div className="sm:col-span-2 flex justify-end">
+                <button
+                  type="submit"
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
+                >
+                  Save Profile
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Owner Security PIN Lock Control */}
+          <div className="bg-white border border-[#EAE5FA] rounded-2xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F0EBFC]">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#7C3AED]" />
+                <div>
+                  <h2 className="text-sm font-bold text-[#1F1638]">Owner Security PIN Lock</h2>
+                  <p className="text-[11px] text-[#6B5F86]">
+                    Required every time Admin Panel opens (auto-locks after 15 mins idle or refresh)
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                {hasPinConfigured ? 'PIN Active' : 'Setup Pending'}
+              </span>
             </div>
-            <div className="sm:col-span-2 flex justify-end">
-              <button
-                type="submit"
-                className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white font-semibold"
-              >
-                Save Profile
-              </button>
-            </div>
-          </form>
+
+            {pinError && (
+              <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {pinError}
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handlePinUpdateSubmit(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              {hasPinConfigured && (
+                <div>
+                  <label className="block font-semibold text-[#4E426B] mb-1">Current PIN *</label>
+                  <input
+                    type="password"
+                    required
+                    value={currentPin}
+                    onChange={(e) => setCurrentPin(e.target.value)}
+                    placeholder="Current PIN"
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">New PIN *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  maxLength={12}
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value)}
+                  placeholder="4–12 characters"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#4E426B] mb-1">Confirm PIN *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  maxLength={12}
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value)}
+                  placeholder="Re-enter PIN"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF]"
+                />
+              </div>
+              <div className="sm:col-span-3 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={pinSaving}
+                  className="h-10 px-5 rounded-xl bg-gradient-to-r from-[#059669] to-[#15803D] text-white font-semibold disabled:opacity-60"
+                >
+                  {pinSaving ? 'Updating PIN...' : 'Update Security PIN'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
 
         <div className="lg:col-span-5 space-y-4">
@@ -1197,18 +1347,90 @@ export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-sm font-bold text-[#1F1638]">Sign Out Admin Session</p>
-              <p className="text-xs text-[#6B5F86]">Lock access to /admin on this device</p>
+          {/* Authorized Admin Emails Allowlist */}
+          <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs space-y-3 text-xs">
+            <div className="flex items-center gap-2 border-b border-[#F0EBFC] pb-2.5">
+              <Shield className="w-4 h-4 text-[#7C3AED]" />
+              <div>
+                <h3 className="font-bold text-sm text-[#1F1638]">Authorized Admin Emails</h3>
+                <p className="text-[11px] text-[#6B5F86]">Only listed owner accounts can access Admin</p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="h-9 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold"
-            >
-              Sign Out
-            </button>
+
+            <div className="space-y-1.5">
+              {DEFAULT_ADMIN_EMAILS.map((email) => (
+                <div
+                  key={email}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#FAF8FF] border border-[#EAE5FA]"
+                >
+                  <span className="font-mono text-[11px] text-[#1F1638] truncate">{email}</span>
+                  <span className="text-[10px] font-bold text-[#5B21B6] bg-[#F5F0FF] px-2 py-0.5 rounded-full shrink-0">
+                    Primary Owner
+                  </span>
+                </div>
+              ))}
+              {allowedEmails.map((email) => (
+                <div
+                  key={email}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-[#E5DCFA]"
+                >
+                  <span className="font-mono text-[11px] text-[#1F1638] truncate">{email}</span>
+                  <button
+                    type="button"
+                    disabled={allowlistBusy}
+                    aria-label={`Remove admin ${email}`}
+                    onClick={() => void handleRemoveOwnerEmail(email)}
+                    className="p-1 text-rose-600 hover:bg-rose-50 rounded-lg"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={(e) => void handleAddOwnerEmail(e)} className="flex gap-2 pt-1">
+              <input
+                type="email"
+                value={newOwnerEmail}
+                onChange={(e) => setNewOwnerEmail(e.target.value)}
+                placeholder="Add co-admin email..."
+                className="flex-1 h-9 px-3 rounded-xl border border-[#E5DCFA] bg-[#FAF8FF] text-xs"
+              />
+              <button
+                type="submit"
+                disabled={allowlistBusy}
+                className="h-9 px-3 rounded-xl bg-[#7C3AED] text-white font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="bg-white border border-[#EAE5FA] rounded-2xl p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-bold text-[#1F1638]">Lock &amp; Session Control</p>
+                <p className="text-xs text-[#6B5F86]">Lock immediately or sign out on this device</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onLockPanel}
+                className="h-9 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Lock Admin Panel</span>
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="h-9 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold"
+              >
+                Sign Out
+              </button>
+            </div>
           </div>
         </div>
       </div>

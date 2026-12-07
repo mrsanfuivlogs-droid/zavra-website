@@ -135,6 +135,7 @@ export function filterAndSortProducts(
 export function calculateCartTotals(
   entries: CartEntry[],
   products: Product[],
+  freeShippingThresholdInr = FREE_COD_THRESHOLD_INR,
 ): {
   itemCount: number;
   subtotalInr: number;
@@ -152,7 +153,7 @@ export function calculateCartTotals(
     subtotalInr += prod.p * entry.qty;
   }
 
-  const qualifiesForFreeShipping = subtotalInr >= FREE_COD_THRESHOLD_INR;
+  const qualifiesForFreeShipping = subtotalInr >= freeShippingThresholdInr;
   const shippingInr =
     subtotalInr === 0 ? 0 : qualifiesForFreeShipping ? 0 : PAN_INDIA_SHIPPING_INR;
 
@@ -164,6 +165,41 @@ export function calculateCartTotals(
     qualifiesForFreeShipping,
   };
 }
+
+export const INDIAN_STATES: string[] = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Delhi',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jammu & Kashmir',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Ladakh',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Puducherry',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+];
 
 export interface CountryDialCode {
   code: string;
@@ -315,10 +351,28 @@ export function getClientPaymentOptions(
     if (siteConfig?.upiOn !== false) {
       opts.push({
         id: 'upi',
-        title: 'UPI · Google Pay · PhonePe',
-        subtitle: 'Instant payment with GPay, PhonePe, Paytm or any UPI app',
+        title: 'UPI (Google Pay, PhonePe, Paytm)',
+        subtitle: 'Instant UPI verification via GPay, PhonePe, or Paytm',
         badge: 'Fastest',
         accent: 'indigo',
+      });
+    }
+    if (siteConfig?.bankOn !== false) {
+      opts.push({
+        id: 'cards-netbanking',
+        title: 'Credit / Debit Card',
+        subtitle: 'Visa, Mastercard, RuPay & all major bank cards',
+        badge: 'Cards',
+        accent: 'amber',
+      });
+    }
+    if (siteConfig?.walletOn !== false) {
+      opts.push({
+        id: 'wallet',
+        title: 'Wallet (Paytm, PhonePe)',
+        subtitle: 'Quick checkout using Paytm or PhonePe Wallet',
+        badge: 'Wallet',
+        accent: 'sky',
       });
     }
     if (siteConfig?.codOn !== false) {
@@ -328,15 +382,6 @@ export function getClientPaymentOptions(
         subtitle: 'Pay securely by cash or UPI when your order arrives',
         badge: 'Pay at Door',
         accent: 'emerald',
-      });
-    }
-    if (siteConfig?.bankOn !== false || siteConfig?.walletOn !== false) {
-      opts.push({
-        id: 'cards-netbanking',
-        title: 'Credit / Debit Cards & NetBanking',
-        subtitle: 'Visa, Mastercard, RuPay & all major Indian banks',
-        badge: 'Cards / Bank',
-        accent: 'amber',
       });
     }
     if (opts.length === 0) {

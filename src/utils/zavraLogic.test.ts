@@ -798,3 +798,25 @@ test('validateCheckoutForm accepts valid international phone when countryCode is
   );
 });
 
+test('calculateCartTotals respects custom ₹999 free shipping threshold for checkout banner', () => {
+  const below = calculateCartTotals(
+    [{ key: 'p2|M|Ivory', productId: 'p2', size: 'M', color: 'Ivory', qty: 1 }],
+    [{ id: 'p_low', c: 'kitchen', s: 'Viral Gadgets', n: 'Chopper', m: 999, p: 799, st: 5, sz: ['Std'], cl: ['Cream'], sku: 'K1' }].map((x) => ({
+      ...x,
+      id: 'p2',
+    })),
+    999,
+  );
+  assert.equal(below.qualifiesForFreeShipping, false);
+  assert.equal(below.shippingInr, 100);
+
+  const above = calculateCartTotals(
+    [{ key: 'p2|M|Ivory', productId: 'p2', size: 'M', color: 'Ivory', qty: 1 }],
+    SAMPLE_PRODUCTS,
+    999,
+  );
+  assert.equal(above.qualifiesForFreeShipping, true);
+  assert.equal(above.shippingInr, 0);
+});
+
+
