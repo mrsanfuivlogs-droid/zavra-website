@@ -451,6 +451,8 @@ export default function App() {
           <WholesalePage
             mode="cart"
             currency={currency}
+            user={user}
+            siteConfig={siteConfig}
             wholesaleProducts={wholesaleProducts}
             wholesaleBanners={wholesaleBanners}
             wholesaleSubCats={wholesaleSubCats}
@@ -470,6 +472,8 @@ export default function App() {
             mode="product"
             productId={hash.slice(3)}
             currency={currency}
+            user={user}
+            siteConfig={siteConfig}
             wholesaleProducts={wholesaleProducts}
             wholesaleBanners={wholesaleBanners}
             wholesaleSubCats={wholesaleSubCats}
@@ -489,6 +493,8 @@ export default function App() {
             mode="category"
             catId={hash.slice(3)}
             currency={currency}
+            user={user}
+            siteConfig={siteConfig}
             wholesaleProducts={wholesaleProducts}
             wholesaleBanners={wholesaleBanners}
             wholesaleSubCats={wholesaleSubCats}
@@ -506,6 +512,8 @@ export default function App() {
         <WholesalePage
           mode="home"
           currency={currency}
+          user={user}
+          siteConfig={siteConfig}
           wholesaleProducts={wholesaleProducts}
           wholesaleBanners={wholesaleBanners}
           wholesaleSubCats={wholesaleSubCats}

@@ -2352,7 +2352,7 @@ export const WholesaleManagementView: React.FC<WholesaleManagementViewProps> = (
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3EFFC]">
-              {filtered.slice(0, 60).map((w) => {
+              {filtered.map((w) => {
                 const img = withBase(w.imgs?.[0] || WHOLESALE_DEF_IMGS[w.cat] || '/assets/zavra/look_1_sarees.jpg');
                 return (
                   <tr key={w.id} className="hover:bg-[#FAF8FF]">
@@ -2417,6 +2417,9 @@ export const WholesaleManagementView: React.FC<WholesaleManagementViewProps> = (
               })}
             </tbody>
           </table>
+        </div>
+        <div className="p-3 text-center text-[11px] text-[#6B5F86] bg-[#FAF8FF] border-t border-[#F0EBFC]">
+          Showing all {filtered.length} wholesale bulk lot(s) — unlimited bulk listing active.
         </div>
       </div>
     </div>

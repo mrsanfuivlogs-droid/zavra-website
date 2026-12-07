@@ -1055,3 +1055,51 @@ export function mergeLocalCatalogOverrides<T extends { id: string }>(
   );
   return localOnly.length > 0 ? [...localOnly, ...remoteItems] : remoteItems;
 }
+
+export const WHOLESALE_FREE_SHIP_INR = 25000;
+
+export interface WholesaleCartSummary {
+  subtotalInr: number;
+  shippingInr: number;
+  totalInr: number;
+  totalPieces: number;
+  lotCount: number;
+  qualifiesForFreeShipping: boolean;
+}
+
+export function calculateWholesaleCartTotals(
+  wholesaleCart: Record<string, number>,
+  wholesaleProducts: Array<{ id: string; price: number }>,
+  retailProducts: Array<{ id: string; p: number }> = [],
+  freeThresholdInr = WHOLESALE_FREE_SHIP_INR,
+  shippingChargeInr = 299,
+): WholesaleCartSummary {
+  const wsMap = new Map(wholesaleProducts.map((w) => [w.id, Number(w.price || 0)]));
+  const rpMap = new Map(retailProducts.map((r) => [r.id, Number(r.p || 0)]));
+
+  let subtotalInr = 0;
+  let totalPieces = 0;
+  let lotCount = 0;
+
+  for (const [id, rawQty] of Object.entries(wholesaleCart || {})) {
+    const qty = Math.max(0, Math.floor(Number(rawQty) || 0));
+    if (qty <= 0) continue;
+    const unitPrice = wsMap.has(id) ? wsMap.get(id)! : rpMap.get(id) ?? 0;
+    subtotalInr += unitPrice * qty;
+    totalPieces += qty;
+    lotCount += 1;
+  }
+
+  const qualifiesForFreeShipping = subtotalInr >= freeThresholdInr;
+  const shippingInr = subtotalInr === 0 || qualifiesForFreeShipping ? 0 : Math.max(0, shippingChargeInr);
+
+  return {
+    subtotalInr,
+    shippingInr,
+    totalInr: subtotalInr + shippingInr,
+    totalPieces,
+    lotCount,
+    qualifiesForFreeShipping,
+  };
+}
+

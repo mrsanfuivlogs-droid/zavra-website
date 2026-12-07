@@ -75,7 +75,7 @@ import {
   withBase,
 } from '../utils/zavraLogic';
 
-function readSyncedLogistics(): {
+export function readSyncedLogistics(): {
   deliveryPartners: DeliveryPartner[];
   paymentGateways: PaymentGatewayConfig[];
   coupons: CouponCode[];
@@ -406,7 +406,7 @@ interface CheckoutViewProps {
   onToast: (msg: string) => void;
 }
 
-const renderPaymentMethodLogos = (optId: string) => {
+export const renderPaymentMethodLogos = (optId: string) => {
   if (optId === 'upi') {
     return (
       <div className="flex items-center gap-2 shrink-0">
@@ -940,7 +940,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-          {/* Left Column: Shipping Address Card + Payment Options Card */}
+          {/* Left Column: Shipping Address Card (matches Screenshot 3) */}
           <form
             id="zavra-checkout-form"
             onSubmit={handleSubmit}
@@ -1218,75 +1218,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 </button>
               </div>
             </section>
-
-            {/* Card 2: Payment Options */}
-            <section
-              id="checkout-payment-card"
-              className="rounded-xl overflow-hidden bg-white border border-[#DCE3EE] shadow-xs"
-            >
-              <div className="bg-[#0B4696] px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <CreditCard className="w-5 h-5 text-white shrink-0" />
-                  <h2 className="text-base sm:text-lg font-bold tracking-tight">
-                    Payment Options
-                  </h2>
-                </div>
-                <ShieldCheck className="w-4 h-4 text-[#86EFAC]" />
-              </div>
-
-              <div className="p-4 sm:p-5 space-y-3">
-                <div className="divide-y divide-[#EEF2F6] border border-[#E5E7EB] rounded-xl overflow-hidden">
-                  {paymentOptions.map((opt) => {
-                    const active = paymentMethod === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setPaymentMethod(opt.id);
-                          setActiveStep(2);
-                        }}
-                        className={`w-full px-3.5 sm:px-4 py-3 text-left transition-colors flex items-center justify-between gap-3 ${
-                          active ? 'bg-[#EFF6FF]/80' : 'bg-white hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            aria-hidden="true"
-                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                              active ? 'border-[#0B4696]' : 'border-[#9CA3AF]'
-                            }`}
-                          >
-                            {active && <span className="w-2 h-2 rounded-full bg-[#0B4696]" />}
-                          </span>
-                          <span className="text-xs sm:text-sm font-semibold text-[#111827] truncate">
-                            {opt.title}
-                          </span>
-                        </div>
-                        {renderPaymentMethodLogos(opt.id)}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full h-12 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60"
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>
-                    {submitting
-                      ? 'Confirming Order...'
-                      : `Buy Now · Pay ${formatPrice(totals.totalInr, currency)}`}
-                  </span>
-                </button>
-              </div>
-            </section>
           </form>
 
-          {/* Right Column: Order Summary Card */}
-          <aside className="lg:col-span-5 space-y-4 lg:sticky lg:top-24">
+          {/* Right Column: Order Summary Card + Payment Options Card stacked underneath (matches Screenshot 3) */}
+          <aside className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">
+            {/* Card 1: Order Summary */}
             <div className="rounded-xl overflow-hidden bg-white border border-[#DCE3EE] shadow-xs">
               <div className="bg-[#0B4696] px-4 sm:px-5 py-3 text-white flex items-center gap-2.5">
                 <ShoppingCart className="w-5 h-5 text-white shrink-0" />
@@ -1294,7 +1230,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               </div>
 
               <div className="p-4 sm:p-5 space-y-4">
-                <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1 divide-y divide-[#F1F5F9]">
+                <div className="space-y-3 max-h-[280px] overflow-y-auto pr-1 divide-y divide-[#F1F5F9]">
                   {resolvedItems.map(({ entry, product }) => {
                     const img = withBase(
                       product.imgs?.[0] ||
@@ -1429,6 +1365,72 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Card 2: Payment Options (directly under Order Summary, matches Screenshot 3) */}
+            <section
+              id="checkout-payment-card"
+              className="rounded-xl overflow-hidden bg-white border border-[#DCE3EE] shadow-xs"
+            >
+              <div className="bg-[#0B4696] px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <CreditCard className="w-5 h-5 text-white shrink-0" />
+                  <h2 className="text-base sm:text-lg font-bold tracking-tight">
+                    Payment Options
+                  </h2>
+                </div>
+                <ShieldCheck className="w-4 h-4 text-[#86EFAC]" />
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-3.5">
+                <div className="divide-y divide-[#EEF2F6] border border-[#E5E7EB] rounded-xl overflow-hidden">
+                  {paymentOptions.map((opt) => {
+                    const active = paymentMethod === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod(opt.id);
+                          setActiveStep(2);
+                        }}
+                        className={`w-full px-3.5 py-2.5 text-left transition-colors flex items-center justify-between gap-2.5 ${
+                          active ? 'bg-[#EFF6FF]/90' : 'bg-white hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              active ? 'border-[#0B4696]' : 'border-[#9CA3AF]'
+                            }`}
+                          >
+                            {active && <span className="w-2 h-2 rounded-full bg-[#0B4696]" />}
+                          </span>
+                          <span className="text-xs sm:text-sm font-semibold text-[#111827] leading-snug">
+                            {opt.title}
+                          </span>
+                        </div>
+                        {renderPaymentMethodLogos(opt.id)}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="submit"
+                  form="zavra-checkout-form"
+                  disabled={submitting}
+                  className="w-full h-12 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>
+                    {submitting
+                      ? 'Confirming Order...'
+                      : `Buy Now · Pay ${formatPrice(totals.totalInr, currency)}`}
+                  </span>
+                </button>
+              </div>
+            </section>
           </aside>
         </div>
 

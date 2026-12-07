@@ -819,4 +819,36 @@ test('calculateCartTotals respects custom ₹999 free shipping threshold for che
   assert.equal(above.shippingInr, 0);
 });
 
+test('calculateWholesaleCartTotals computes bulk piece counts, shipping threshold, and fallbacks', async () => {
+  const { calculateWholesaleCartTotals } = await import('./zavraLogic');
+  const below = calculateWholesaleCartTotals(
+    { ws1: 10 },
+    [{ id: 'ws1', price: 450 }],
+    [],
+    25000,
+    299,
+  );
+  assert.equal(below.subtotalInr, 4500);
+  assert.equal(below.shippingInr, 299);
+  assert.equal(below.totalInr, 4799);
+  assert.equal(below.totalPieces, 10);
+  assert.equal(below.lotCount, 1);
+  assert.equal(below.qualifiesForFreeShipping, false);
+
+  const above = calculateWholesaleCartTotals(
+    { ws1: 60, p2: 5 },
+    [{ id: 'ws1', price: 450 }],
+    [{ id: 'p2', p: 900 }],
+    25000,
+    299,
+  );
+  assert.equal(above.subtotalInr, 27000 + 4500);
+  assert.equal(above.shippingInr, 0);
+  assert.equal(above.totalInr, 31500);
+  assert.equal(above.totalPieces, 65);
+  assert.equal(above.lotCount, 2);
+  assert.equal(above.qualifiesForFreeShipping, true);
+});
+
+
 
