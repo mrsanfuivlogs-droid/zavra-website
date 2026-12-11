@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Film,
   FolderTree,
+  Globe,
   Headphones,
   Image as ImageIcon,
   LayoutDashboard,
@@ -95,6 +96,7 @@ import {
   readLocalAdminVault,
   readLocalLiveOrders,
   saveAdminSecurityVault,
+  subscribeAdminOrdersLive,
 } from '../services/firebaseService';
 import {
   appendUniqueMedia,
@@ -120,6 +122,7 @@ import {
   INITIAL_GST_SETTLEMENTS,
   INITIAL_MARKETING_LINKS,
   INITIAL_PAYMENT_GATEWAYS,
+  mergeRealCouponUsage,
   mergeRequiredLogisticsDefaults,
 } from '../utils/adminAnalytics';
 import {
@@ -158,6 +161,7 @@ import { CouponsBannersLinksView } from './admin/CouponsBannersLinksView';
 import { GstSettlementView } from './admin/GstSettlementView';
 import { AdManagerView } from './admin/AdManagerView';
 import { CategoriesCatalogueView } from './admin/CategoriesCatalogueView';
+import { MarketingIntegrationsView } from './admin/MarketingIntegrationsView';
 
 interface AdminPageProps {
   initialTab?: AdminSectionTab;
@@ -300,6 +304,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onToast,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminSectionTab>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [productsMenuOpen, setProductsMenuOpen] = useState(true);
   const [ordersMenuOpen, setOrdersMenuOpen] = useState(true);
@@ -323,26 +330,50 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Extended A-to-Z Modules State (persisted locally + synced to Firestore when signed in)
+  // Version 2 removes all seeded fake rupee numbers / fake analytics until real orders/campaigns occur.
   const initialExt = useMemo(() => {
     const stored = readLocalJson<Record<string, unknown>>(ADMIN_EXT_STORAGE_KEY, {});
+    const isCleanV2 = Number(stored.cleanRealVersion || 0) >= 2;
     const mergedLogistics = mergeRequiredLogisticsDefaults(
       (stored.deliveryPartners as DeliveryPartner[]) || INITIAL_DELIVERY_PARTNERS,
       (stored.paymentGateways as PaymentGatewayConfig[]) || INITIAL_PAYMENT_GATEWAYS,
     );
+    const baseCoupons = Array.isArray(stored.coupons)
+      ? (stored.coupons as CouponCode[])
+      : INITIAL_COUPONS;
     return {
       deliveryPartners: mergedLogistics.deliveryPartners,
       paymentGateways: mergedLogistics.paymentGateways,
-      coupons: (stored.coupons as CouponCode[]) || INITIAL_COUPONS,
-      marketingLinks: (stored.marketingLinks as MarketingLink[]) || INITIAL_MARKETING_LINKS,
-      gstSettlements: (stored.gstSettlements as GstSettlementRecord[]) || INITIAL_GST_SETTLEMENTS,
-      adCampaigns: (stored.adCampaigns as AdCampaign[]) || INITIAL_AD_CAMPAIGNS,
-      adPixelConfig: (stored.adPixelConfig as AdPixelConfig) || INITIAL_AD_PIXEL_CONFIG,
+      coupons: isCleanV2
+        ? baseCoupons
+        : baseCoupons.map((c) => ({ ...c, usedCount: 0 })),
+      marketingLinks: isCleanV2 && Array.isArray(stored.marketingLinks)
+        ? (stored.marketingLinks as MarketingLink[])
+        : [],
+      gstSettlements: isCleanV2 && Array.isArray(stored.gstSettlements)
+        ? (stored.gstSettlements as GstSettlementRecord[])
+        : [],
+      adCampaigns: isCleanV2 && Array.isArray(stored.adCampaigns)
+        ? (stored.adCampaigns as AdCampaign[])
+        : [],
+      adPixelConfig: isCleanV2 && stored.adPixelConfig
+        ? (stored.adPixelConfig as AdPixelConfig)
+        : {
+            instagramHandle: '@zavra_couture',
+            metaPixelId: '',
+            metaCatalogSync: true,
+            googleAdsId: '',
+            googleConversionLabel: '',
+            googleMerchantSync: false,
+          },
       returns: Array.isArray(stored.returns) ? (stored.returns as ReturnRequest[]) : [],
       supportTickets: Array.isArray(stored.supportTickets)
         ? (stored.supportTickets as SupportTicket[])
         : [],
       blockedCustomers: (stored.blockedCustomers as Record<string, boolean>) || {},
-      activityLog: (stored.activityLog as AdminActivityEntry[]) || INITIAL_ACTIVITY_LOG,
+      activityLog: isCleanV2 && Array.isArray(stored.activityLog)
+        ? (stored.activityLog as AdminActivityEntry[])
+        : [],
     };
   }, []);
 
@@ -389,6 +420,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   useEffect(() => {
     const payload = {
+      cleanRealVersion: 2,
       deliveryPartners,
       paymentGateways,
       coupons,
@@ -655,28 +687,77 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   useEffect(() => {
-    if (user && isAuthorizedOwner && adminUnlocked) {
-      void loadOrders();
-    }
-  }, [user, isAuthorizedOwner, adminUnlocked]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === LIVE_ORDERS_STORAGE_KEY) {
-        const local = readLocalLiveOrders();
-        if (local.length > 0 || orders.length > 0) {
-          void loadOrders();
+    if (!user || !isAuthorizedOwner || !adminUnlocked) return;
+    setOrdersLoading(true);
+    let initialLoadDone = false;
+    const seenIds = new Set<string>();
+    const unsub = subscribeAdminOrdersLive((list) => {
+      if (!initialLoadDone) {
+        for (const o of list) seenIds.add(o.id);
+        initialLoadDone = true;
+      } else {
+        const fresh = list.filter((o) => !seenIds.has(o.id));
+        if (fresh.length > 0) {
+          for (const o of fresh) seenIds.add(o.id);
+          setActivityLog((prev) =>
+            [
+              ...fresh.map((o) => ({
+                id: `act-ord-${o.id}-${Date.now()}`,
+                actor: o.name || 'Customer',
+                action: 'New Live Order Received',
+                details: `#${o.id} · ₹${o.total} · ${o.city || 'India'}`,
+                category: 'Order' as const,
+                ts: o.ts || Date.now(),
+                read: false,
+              })),
+              ...prev,
+            ].slice(0, 60),
+          );
         }
       }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [orders.length]);
+      setOrders(list);
+      setOrdersLoading(false);
+    });
+    return () => unsub();
+  }, [user, isAuthorizedOwner, adminUnlocked]);
+
+  const syncServerCatalog = async (
+    nextProducts: Product[] = products,
+  ): Promise<{ ok: boolean; count?: number; lastSyncAt?: number }> => {
+    if (!user) return { ok: false };
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/meta/catalog', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ products: nextProducts }),
+      });
+      if (!res.ok) return { ok: false };
+      return (await res.json()) as { ok: boolean; count?: number; lastSyncAt?: number };
+    } catch {
+      return { ok: false };
+    }
+  };
+
+  useEffect(() => {
+    if (!user || !isAuthorizedOwner || !adminUnlocked) return;
+    const timer = window.setTimeout(() => {
+      void syncServerCatalog(products);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [user, isAuthorizedOwner, adminUnlocked, products]);
 
   const customers = useMemo(
     () => deriveCustomersFromOrders(orders, blockedCustomers),
     [orders, blockedCustomers],
+  );
+
+  const liveCoupons = useMemo(
+    () => mergeRealCouponUsage(coupons, orders),
+    [coupons, orders],
   );
 
   const summary = useMemo(
@@ -1562,11 +1643,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     const smsText = target
       ? buildOrderSmsText({ ...target, status: nextStatus })
       : `ZAVRA: Your order #${orderId} is now ${nextStatus}.`;
+    const nowTs = Date.now();
+    const prevHistory = Array.isArray(target?.statusHistory) ? target.statusHistory : [];
+    const nextHistory = [
+      ...prevHistory,
+      {
+        status: nextStatus,
+        title: nextStatus === 'Confirmed' ? 'Order Confirmed' : nextStatus,
+        subtitle:
+          target?.selectedCourier && target.selectedCourier !== 'Admin Dispatch Pending'
+            ? `Updated by ZAVRA Dispatch (${target.selectedCourier})`
+            : `Order marked ${nextStatus} by ZAVRA Dispatch`,
+        ts: nowTs,
+      },
+    ];
     const patch: Partial<OrderRecord> = {
       status: nextStatus,
+      statusHistory: nextHistory,
       smsSent: settingsForm.autoSmsOnOrder !== false,
       smsMessage: smsText,
-      smsSentAt: Date.now(),
+      smsSentAt: nowTs,
     };
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)),
@@ -1617,7 +1713,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleOrderCourierChange = async (orderId: string, courierName: string) => {
     if (!courierName) return;
-    const patch: Partial<OrderRecord> = { selectedCourier: courierName };
+    const target = orders.find((o) => o.id === orderId);
+    const prevHistory = Array.isArray(target?.statusHistory) ? target.statusHistory : [];
+    const patch: Partial<OrderRecord> = {
+      selectedCourier: courierName,
+      statusHistory: [
+        ...prevHistory,
+        {
+          status: target?.status || 'Confirmed',
+          title: 'Delivery Partner Assigned',
+          subtitle: `Assigned courier: ${courierName}`,
+          ts: Date.now(),
+        },
+      ],
+    };
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
     logActivity('Delivery Partner Assigned', `Order #${orderId} → ${courierName}`, 'Order');
     try {
@@ -1989,6 +2098,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
     { id: 'logistics', label: 'Payment & Delivery', icon: <CreditCard className="w-4 h-4" />, count: paymentGateways.filter((g) => g.active).length },
     { id: 'ads', label: 'Ads Campaign', icon: <Megaphone className="w-4 h-4" />, count: adCampaigns.filter((a) => a.status === 'Active').length },
+    { id: 'integrations', label: 'Marketing & Integrations', icon: <Globe className="w-4 h-4" /> },
     { id: 'banners', label: 'Coupons & Banners', icon: <Tag className="w-4 h-4" />, count: coupons.filter((c) => c.active).length },
     { id: 'sales', label: 'Sales Reports', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'gst', label: 'GST & Settlements', icon: <ReceiptText className="w-4 h-4" /> },
@@ -2341,7 +2451,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </button>
 
               {notifPopoverOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white border border-[#EAE5FA] rounded-2xl shadow-xl p-4 z-50 space-y-3 text-xs">
+                <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto sm:mt-2 w-auto sm:w-80 bg-white border border-[#EAE5FA] rounded-2xl shadow-xl p-4 z-50 space-y-3 text-xs">
                   <div className="flex items-center justify-between border-b border-[#F0EBFC] pb-2">
                     <span className="font-bold text-[#1F1638]">Recent Store Alerts</span>
                     <button
@@ -2714,7 +2824,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {activeTab === 'banners' && (
             <CouponsBannersLinksView
-              coupons={coupons}
+              coupons={liveCoupons}
               marketingLinks={marketingLinks}
               heroSlides={heroSlides}
               wholesaleBanners={wholesaleBanners}
@@ -2735,6 +2845,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {activeTab === 'gst' && (
             <GstSettlementView
+              orders={orders}
               settlements={gstSettlements}
               products={products}
               siteConfig={settingsForm}
@@ -2755,6 +2866,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               currency={currency}
               onUpdateCampaigns={setAdCampaigns}
               onUpdatePixelConfig={setAdPixelConfig}
+              onToast={onToast}
+            />
+          )}
+
+          {activeTab === 'integrations' && (
+            <MarketingIntegrationsView
+              user={user}
+              products={products}
+              orders={orders}
+              siteConfig={settingsForm}
+              currency={currency}
+              onSaveMetaSiteConfig={async (patch) => {
+                const updated: SiteConfig = { ...settingsForm, ...patch };
+                setSettingsForm(updated);
+                onUpdateSiteConfig(updated);
+                if (user) {
+                  await adminSaveSiteConfig(updated);
+                }
+              }}
+              onSyncServerCatalog={() => syncServerCatalog(products)}
               onToast={onToast}
             />
           )}

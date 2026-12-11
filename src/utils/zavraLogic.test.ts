@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   appendUniqueMedia,
+  buildCancelledOrderPatch,
+  buildCustomerOrderEditPatch,
   buildCustomerPhoneEmail,
   buildOrderSmsText,
   buildOrderSmsUrl,
   calculateCartTotals,
+  CANCELLATION_REASONS,
   computeAdminSummary,
   computeDepartmentStats,
   COUNTRY_DIAL_CODES,
@@ -14,9 +17,12 @@ import {
   DEFAULT_SUBCATEGORIES_BY_DEPT,
   discountPercent,
   filterAndSortProducts,
+  filterCustomerOrders,
   formatFriendlyAuthError,
+  formatLiveDeliveryAddress,
   formatPrice,
   getClientPaymentOptions,
+  getOrderTrackingState,
   getSubcategoriesForDepartment,
   isAdminRouteMatch,
   matchProductToTileName,
@@ -849,6 +855,202 @@ test('calculateWholesaleCartTotals computes bulk piece counts, shipping threshol
   assert.equal(above.lotCount, 2);
   assert.equal(above.qualifiesForFreeShipping, true);
 });
+
+test('getOrderTrackingState tracks live courier, milestones, COD prompt, and edit capabilities', () => {
+  const placedOrder: OrderRecord = {
+    id: 'ZV100200',
+    uid: 'u1',
+    name: 'Subhankar Sanfui',
+    phone: '+91 7980205271',
+    email: 'subhankar@example.com',
+    addr: 'South 24pgs, Uttar mokambria',
+    city: 'Kolkata',
+    state: 'West Bengal',
+    pin: '743502',
+    pay: 'Cash on Delivery (COD)',
+    status: 'Pending',
+    total: 704,
+    ship: 0,
+    ts: Date.now(),
+    region: 'India',
+    selectedCourier: 'Admin Dispatch Pending',
+    items: [{ pid: 'p1', n: 'Sweatshirt Pant Co-ords Set', sz: 'XXL', cl: 'Beige', q: 1, p: 704, cat: 'men' }],
+  };
+
+  const pendingState = getOrderTrackingState(placedOrder);
+  assert.equal(pendingState.headline, 'Order Confirmed');
+  assert.equal(pendingState.isCodUnpaid, true);
+  assert.equal(pendingState.canEditAddress, true);
+  assert.equal(pendingState.canEditPhone, true);
+  assert.equal(pendingState.canCancel, true);
+  assert.ok(pendingState.courierNote.includes('out for delivery'));
+
+  const shippedState = getOrderTrackingState({
+    ...placedOrder,
+    status: 'Shipped',
+    selectedCourier: 'Blue Dart Express',
+  });
+  assert.equal(shippedState.headline, 'Shipped');
+  assert.equal(shippedState.isShippedOrBeyond, true);
+  assert.equal(shippedState.canEditAddress, false);
+  assert.equal(shippedState.canEditPhone, true);
+  assert.equal(shippedState.canCancel, true);
+  assert.ok(shippedState.courierNote.includes('Blue Dart Express'));
+  assert.equal(shippedState.milestones[1].done, true);
+  assert.ok(shippedState.timelineEvents.some((e) => e.title === 'Shipped'));
+});
+
+test('buildCustomerOrderEditPatch validates and updates live delivery address and phone', () => {
+  const order: OrderRecord = {
+    id: 'ZV100201',
+    uid: 'guest',
+    name: 'Aarti Verma',
+    phone: '+91 9876543210',
+    email: '',
+    addr: 'Old Street 1',
+    city: 'Mumbai',
+    state: 'Maharashtra',
+    pin: '400001',
+    pay: 'UPI',
+    status: 'Pending',
+    total: 1499,
+    ship: 0,
+    ts: 1730000000000,
+    region: 'India',
+    items: [{ pid: 'p1', n: 'Banarasi Saree', sz: 'Free Size', cl: 'Red', q: 1, p: 1499, cat: 'women' }],
+  };
+
+  const badPhone = buildCustomerOrderEditPatch(order, { phone: '123' });
+  assert.ok(badPhone.error);
+
+  const addrResult = buildCustomerOrderEditPatch(order, {
+    addr: '45 Marine Drive',
+    city: 'Mumbai',
+    state: 'Maharashtra',
+    pin: '400020',
+    addressLabel: 'Work',
+  });
+  assert.equal(addrResult.error, undefined);
+  assert.equal(addrResult.patch?.addr, '45 Marine Drive');
+  assert.equal(addrResult.patch?.addressLabel, 'Work');
+  assert.equal(addrResult.patch?.statusHistory?.length, 1);
+
+  const formatted = formatLiveDeliveryAddress({ ...order, ...addrResult.patch });
+  assert.equal(formatted.label, 'Work');
+  assert.ok(formatted.fullAddress.includes('45 Marine Drive, Mumbai, Maharashtra - 400020'));
+});
+
+test('buildCancelledOrderPatch cancels active order cleanly and rejects already delivered orders', () => {
+  assert.equal(CANCELLATION_REASONS.length, 8);
+  const activeOrder: OrderRecord = {
+    id: 'ZV100202',
+    uid: 'u1',
+    name: 'Riya Das',
+    phone: '+91 9999988888',
+    email: '',
+    addr: '10 Salt Lake',
+    city: 'Kolkata',
+    state: 'West Bengal',
+    pin: '700091',
+    pay: 'Cash on Delivery',
+    status: 'Confirmed',
+    total: 999,
+    ship: 0,
+    ts: 1730000000000,
+    region: 'India',
+    items: [{ pid: 'p2', n: 'Chikankari Kurti', sz: 'M', cl: 'White', q: 1, p: 999, cat: 'women' }],
+  };
+
+  const missingReason = buildCancelledOrderPatch(activeOrder, '');
+  assert.ok(missingReason.error);
+
+  const cancelled = buildCancelledOrderPatch(activeOrder, CANCELLATION_REASONS[0]);
+  assert.equal(cancelled.error, undefined);
+  assert.equal(cancelled.patch?.status, 'Cancelled');
+  assert.equal(cancelled.patch?.cancelReason, CANCELLATION_REASONS[0]);
+
+  const cancelledTracking = getOrderTrackingState({ ...activeOrder, ...cancelled.patch });
+  assert.equal(cancelledTracking.isCancelled, true);
+  assert.equal(cancelledTracking.canCancel, false);
+
+  const deliveredBlocked = buildCancelledOrderPatch({ ...activeOrder, status: 'Delivered' }, CANCELLATION_REASONS[1]);
+  assert.ok(deliveredBlocked.error);
+});
+
+test('filterCustomerOrders supports status buckets, wholesale vs retail, search, and Order ID/phone lookup', () => {
+  const sampleOrders: OrderRecord[] = [
+    {
+      id: 'ZV101',
+      uid: 'u1',
+      name: 'Meera',
+      phone: '+91 9876500001',
+      email: 'meera@example.com',
+      addr: 'Park St',
+      city: 'Kolkata',
+      state: 'WB',
+      pin: '700016',
+      pay: 'UPI',
+      status: 'Pending',
+      total: 1200,
+      ship: 0,
+      ts: 300,
+      items: [{ pid: 'p1', n: 'Silk Saree', sz: 'FS', cl: 'Red', q: 1, p: 1200, cat: 'women' }],
+    },
+    {
+      id: 'ZWB202',
+      uid: 'u2',
+      name: 'Raj Traders',
+      phone: '+91 9876500002',
+      email: '',
+      addr: 'Surat Market',
+      city: 'Surat',
+      state: 'GJ',
+      pin: '395002',
+      pay: '[BULK] Bank Transfer',
+      status: 'Delivered',
+      total: 25000,
+      ship: 0,
+      ts: 200,
+      items: [{ pid: 'ws1', n: '[BULK] Cotton Kurti Lot', sz: 'Lot', cl: 'Assorted', q: 50, p: 500, cat: 'women' }],
+    },
+    {
+      id: 'ZV103',
+      uid: 'u1',
+      name: 'Meera',
+      phone: '+91 9876500001',
+      email: 'meera@example.com',
+      addr: 'Park St',
+      city: 'Kolkata',
+      state: 'WB',
+      pin: '700016',
+      pay: 'COD',
+      status: 'Cancelled',
+      total: 899,
+      ship: 0,
+      ts: 100,
+      items: [{ pid: 'p2', n: 'Cotton Top', sz: 'S', cl: 'Blue', q: 1, p: 899, cat: 'women' }],
+    },
+  ];
+
+  const myOrders = filterCustomerOrders(sampleOrders, {
+    scope: 'mine',
+    identity: { uid: 'u1', phone: '9876500001' },
+  });
+  assert.deepEqual(myOrders.map((o) => o.id), ['ZV101', 'ZV103']);
+
+  const deliveredOnly = filterCustomerOrders(sampleOrders, { statusBucket: 'delivered' });
+  assert.deepEqual(deliveredOnly.map((o) => o.id), ['ZWB202']);
+
+  const wholesaleOnly = filterCustomerOrders(sampleOrders, { channel: 'wholesale' });
+  assert.deepEqual(wholesaleOnly.map((o) => o.id), ['ZWB202']);
+
+  const lookupByPhone = filterCustomerOrders(sampleOrders, {
+    scope: 'lookup',
+    lookupTerm: '9876500002',
+  });
+  assert.deepEqual(lookupByPhone.map((o) => o.id), ['ZWB202']);
+});
+
 
 
 

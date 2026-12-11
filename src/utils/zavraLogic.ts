@@ -6,6 +6,7 @@ import type {
   DeliveryPartner,
   HeroSlide,
   OrderRecord,
+  OrderStatusHistoryItem,
   Product,
   WholesaleBanner,
   WholesaleProduct,
@@ -1102,4 +1103,496 @@ export function calculateWholesaleCartTotals(
     qualifiesForFreeShipping,
   };
 }
+
+export const CANCELLATION_REASONS: string[] = [
+  'I want to change the delivery address',
+  'I want to change the size/color/type',
+  'I want to change the payment option',
+  'I was hoping for a shorter delivery time',
+  'Price of the product has now decreased',
+  'My reasons are not listed here',
+  "I'm worried about the ratings/reviews",
+  'I want to change the contact details',
+];
+
+export type CustomerOrderStatusBucket = 'ALL' | 'on_the_way' | 'delivered' | 'cancelled';
+export type CustomerOrderChannelFilter = 'ALL' | 'retail' | 'wholesale';
+
+export function normalizeDigitsLast10(raw?: string | null): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function isWholesaleOrderRecord(order: Pick<OrderRecord, 'id' | 'pay' | 'items'>): boolean {
+  if (String(order.id || '').startsWith('ZWB')) return true;
+  if (String(order.pay || '').includes('[BULK]')) return true;
+  return (order.items || []).some((it) => String(it.n || '').includes('[BULK]'));
+}
+
+export function getOrderStatusBucket(status?: string): Exclude<CustomerOrderStatusBucket, 'ALL'> {
+  const norm = String(status || '').trim().toLowerCase();
+  if (norm === 'cancelled' || norm === 'canceled') return 'cancelled';
+  if (norm === 'delivered') return 'delivered';
+  return 'on_the_way';
+}
+
+export interface CustomerOrderIdentity {
+  uid?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  savedOrderIds?: string[];
+}
+
+export function doesOrderBelongToCustomer(
+  order: OrderRecord,
+  identity: CustomerOrderIdentity,
+): boolean {
+  if (identity.savedOrderIds && identity.savedOrderIds.includes(order.id)) return true;
+  if (identity.uid && identity.uid !== 'guest' && order.uid === identity.uid) return true;
+  const targetEmail = String(identity.email || '').trim().toLowerCase();
+  const orderEmail = String(order.email || '').trim().toLowerCase();
+  if (targetEmail && orderEmail && targetEmail === orderEmail && !targetEmail.endsWith('@phone.zavra.in')) {
+    return true;
+  }
+  const targetPhone10 = normalizeDigitsLast10(identity.phone);
+  const orderPhone10 = normalizeDigitsLast10(order.phone);
+  if (targetPhone10.length >= 7 && orderPhone10 === targetPhone10) {
+    return true;
+  }
+  return false;
+}
+
+export function filterCustomerOrders(
+  orders: OrderRecord[],
+  opts: {
+    identity?: CustomerOrderIdentity;
+    scope?: 'mine' | 'all' | 'lookup';
+    lookupTerm?: string;
+    query?: string;
+    statusBucket?: CustomerOrderStatusBucket;
+    channel?: CustomerOrderChannelFilter;
+  },
+): OrderRecord[] {
+  const scope = opts.scope || 'all';
+  const statusBucket = opts.statusBucket || 'ALL';
+  const channel = opts.channel || 'ALL';
+  const q = String(opts.query || '').trim().toLowerCase();
+  const lookupRaw = String(opts.lookupTerm || '').trim();
+  const lookupUpper = lookupRaw.replace(/^#/, '').toUpperCase();
+  const lookupDigits = normalizeDigitsLast10(lookupRaw);
+
+  return [...orders]
+    .filter((o) => {
+      if (scope === 'mine' && opts.identity) {
+        if (!doesOrderBelongToCustomer(o, opts.identity)) return false;
+      }
+      if (scope === 'lookup' && lookupRaw) {
+        const cleanId = String(o.id || '').replace(/^#/, '').toUpperCase();
+        const phoneDigits = normalizeDigitsLast10(o.phone);
+        const idMatches = cleanId.includes(lookupUpper);
+        const phoneMatches = lookupDigits.length >= 7 && phoneDigits === lookupDigits;
+        if (!idMatches && !phoneMatches) return false;
+      }
+      if (statusBucket !== 'ALL' && getOrderStatusBucket(o.status) !== statusBucket) {
+        return false;
+      }
+      if (channel === 'wholesale' && !isWholesaleOrderRecord(o)) return false;
+      if (channel === 'retail' && isWholesaleOrderRecord(o)) return false;
+      if (q) {
+        const itemsText = (o.items || []).map((it) => it.n).join(' ');
+        const haystack = `${o.id} ${o.name} ${o.phone} ${o.city} ${o.state} ${o.addr} ${o.status} ${itemsText}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+function formatShortDayDate(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatDayMonth(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export interface OrderTrackingMilestone {
+  key: 'confirmed' | 'shipped' | 'delivery';
+  label: string;
+  dateLabel: string;
+  done: boolean;
+  active: boolean;
+}
+
+export interface OrderTrackingViewModel {
+  headline: string;
+  shortListHeadline: string;
+  subtitle: string;
+  isCancelled: boolean;
+  isDelivered: boolean;
+  isShippedOrBeyond: boolean;
+  expectedDeliveryDateLabel: string;
+  courierNote: string;
+  canEditAddress: boolean;
+  canEditPhone: boolean;
+  canCancel: boolean;
+  isCodUnpaid: boolean;
+  progressPercent: number;
+  milestones: [OrderTrackingMilestone, OrderTrackingMilestone, OrderTrackingMilestone];
+  timelineEvents: OrderStatusHistoryItem[];
+}
+
+export function buildOrderTimelineEvents(order: OrderRecord): OrderStatusHistoryItem[] {
+  const baseTs = order.ts || Date.now();
+  const explicit = Array.isArray(order.statusHistory) ? [...order.statusHistory] : [];
+  const existingTitles = new Set(explicit.map((e) => e.title.toLowerCase()));
+
+  const statusNorm = String(order.status || 'Pending').trim().toLowerCase();
+  const courierLabel =
+    order.selectedCourier && order.selectedCourier !== 'Admin Dispatch Pending'
+      ? order.selectedCourier
+      : null;
+
+  const synthesized: OrderStatusHistoryItem[] = [];
+  if (!existingTitles.has('order placed')) {
+    synthesized.push({
+      status: 'Pending',
+      title: 'Order Placed',
+      subtitle: `Order #${order.id} received for ${order.city || 'delivery'}${order.pin ? ` - ${order.pin}` : ''}.`,
+      ts: baseTs,
+    });
+  }
+
+  const confirmedReached = ['confirmed', 'processing', 'packed', 'shipped', 'out for delivery', 'delivered'].includes(statusNorm);
+  if (confirmedReached && !existingTitles.has('order confirmed')) {
+    synthesized.push({
+      status: 'Confirmed',
+      title: 'Order Confirmed',
+      subtitle: 'Seller has processed your order.',
+      ts: baseTs + 15 * 60 * 1000,
+    });
+  }
+
+  const packedReached = ['packed', 'shipped', 'out for delivery', 'delivered'].includes(statusNorm);
+  if (packedReached && !existingTitles.has('packed & quality checked')) {
+    synthesized.push({
+      status: 'Packed',
+      title: 'Packed & Quality Checked',
+      subtitle: 'Items inspected and packed at ZAVRA Dispatch Hub.',
+      ts: baseTs + 4 * 3600 * 1000,
+    });
+  }
+
+  const shippedReached = ['shipped', 'out for delivery', 'delivered'].includes(statusNorm);
+  if (shippedReached && !existingTitles.has('shipped')) {
+    synthesized.push({
+      status: 'Shipped',
+      title: 'Shipped',
+      subtitle: courierLabel
+        ? `Dispatched via ${courierLabel} to ${order.city}, ${order.state}.`
+        : `Your order has been shipped to ${order.city}, ${order.state}.`,
+      ts: baseTs + 24 * 3600 * 1000,
+    });
+  }
+
+  const outReached = ['out for delivery', 'delivered'].includes(statusNorm);
+  if (outReached && !existingTitles.has('out for delivery')) {
+    synthesized.push({
+      status: 'Out for Delivery',
+      title: 'Out for Delivery',
+      subtitle: courierLabel
+        ? `Executive (${courierLabel}) is delivering to ${order.addr}, ${order.city}.`
+        : `Out for delivery to ${order.addr}, ${order.city}.`,
+      ts: baseTs + 72 * 3600 * 1000,
+    });
+  }
+
+  if (statusNorm === 'delivered' && !existingTitles.has('delivered')) {
+    synthesized.push({
+      status: 'Delivered',
+      title: 'Delivered',
+      subtitle: `Delivered to ${order.name} at ${order.addr}, ${order.city} - ${order.pin}.`,
+      ts: baseTs + 80 * 3600 * 1000,
+    });
+  }
+
+  if (statusNorm === 'cancelled' && !existingTitles.has('order cancelled')) {
+    synthesized.push({
+      status: 'Cancelled',
+      title: 'Order Cancelled',
+      subtitle: order.cancelReason ? `Reason: ${order.cancelReason}` : 'Cancelled upon request.',
+      ts: order.cancelledAt || baseTs + 30 * 60 * 1000,
+    });
+  }
+
+  return [...explicit, ...synthesized].sort((a, b) => a.ts - b.ts);
+}
+
+export function getOrderTrackingState(order: OrderRecord, nowTs = Date.now()): OrderTrackingViewModel {
+  const placedTs = order.ts || nowTs;
+  const isIntl = order.region === 'International';
+  const shipTargetTs = placedTs + 2 * 24 * 3600 * 1000;
+  const deliveryTargetTs = placedTs + (isIntl ? 10 : 5) * 24 * 3600 * 1000;
+
+  const statusRaw = String(order.status || 'Pending').trim();
+  const statusNorm = statusRaw.toLowerCase();
+
+  const isCancelled = statusNorm === 'cancelled' || statusNorm === 'canceled';
+  const isDelivered = statusNorm === 'delivered';
+  const isOutForDelivery = statusNorm === 'out for delivery';
+  const isShipped = statusNorm === 'shipped' || isOutForDelivery || isDelivered;
+
+  const sameDay =
+    new Date(placedTs).toDateString() === new Date(nowTs).toDateString();
+  const confirmedDateLabel = sameDay ? 'Today' : formatDayMonth(placedTs);
+  const expectedDeliveryDay = formatDayMonth(deliveryTargetTs);
+  const expectedDeliveryFull = order.etaText || `${formatShortDayDate(deliveryTargetTs)} by 11 PM`;
+
+  const hasAssignedCourier =
+    Boolean(order.selectedCourier) && order.selectedCourier !== 'Admin Dispatch Pending';
+
+  let headline = 'Order Confirmed';
+  let shortListHeadline = `Delivery expected by ${expectedDeliveryDay}`;
+  let subtitle = 'Your Order has been placed.';
+  let progressPercent = 12;
+
+  if (isCancelled) {
+    headline = 'Cancelled';
+    shortListHeadline = `Cancelled on ${formatDayMonth(order.cancelledAt || nowTs)}`;
+    subtitle = order.cancelReason
+      ? `Order cancelled (${order.cancelReason}).`
+      : 'Your order has been cancelled.';
+    progressPercent = 50;
+  } else if (isDelivered) {
+    headline = 'Delivered';
+    shortListHeadline = `Delivered on ${expectedDeliveryDay}`;
+    subtitle = `Delivered to ${order.city || 'your address'}${order.pin ? ` - ${order.pin}` : ''}.`;
+    progressPercent = 100;
+  } else if (isOutForDelivery) {
+    headline = 'Out for Delivery';
+    shortListHeadline = 'Arriving Today · Out for Delivery';
+    subtitle = hasAssignedCourier
+      ? `Delivery executive from ${order.selectedCourier} is on the way.`
+      : 'Delivery executive is on the way to your address.';
+    progressPercent = 82;
+  } else if (isShipped) {
+    headline = 'Shipped';
+    shortListHeadline = `Shipped · Expected by ${expectedDeliveryDay}`;
+    subtitle = hasAssignedCourier
+      ? `Your order has been shipped via ${order.selectedCourier}.`
+      : 'Your order has been shipped and is on the way.';
+    progressPercent = 54;
+  } else if (statusNorm === 'packed' || statusNorm === 'processing') {
+    headline = 'Packed & Ready';
+    shortListHeadline = `Delivery expected by ${expectedDeliveryDay}`;
+    subtitle = 'Your items are packed and awaiting courier pickup.';
+    progressPercent = 28;
+  }
+
+  const courierNote = isCancelled
+    ? order.cancelReason
+      ? `Cancellation reason: ${order.cancelReason}`
+      : 'No further shipment actions required.'
+    : isDelivered
+      ? hasAssignedCourier
+        ? `Delivered via ${order.selectedCourier}.`
+        : 'Package handed over safely.'
+      : isShipped && hasAssignedCourier
+        ? `Shipping Partner: ${order.selectedCourier} · Live tracking active.`
+        : 'Delivery Executive details will be available once the order is out for delivery';
+
+  const isCodUnpaid =
+    !isCancelled &&
+    !isDelivered &&
+    /cash on delivery|\bcod\b/i.test(String(order.pay || ''));
+
+  return {
+    headline,
+    shortListHeadline,
+    subtitle,
+    isCancelled,
+    isDelivered,
+    isShippedOrBeyond: isShipped,
+    expectedDeliveryDateLabel: expectedDeliveryFull,
+    courierNote,
+    canEditAddress: !isCancelled && !isShipped,
+    canEditPhone: !isCancelled && !isDelivered,
+    canCancel: !isCancelled && !isDelivered,
+    isCodUnpaid,
+    progressPercent,
+    milestones: [
+      {
+        key: 'confirmed',
+        label: 'Order Confirmed',
+        dateLabel: confirmedDateLabel,
+        done: true,
+        active: !isShipped && !isCancelled,
+      },
+      {
+        key: 'shipped',
+        label: isCancelled ? 'Cancelled' : 'Shipped',
+        dateLabel: isCancelled
+          ? formatShortDayDate(order.cancelledAt || nowTs)
+          : formatShortDayDate(shipTargetTs),
+        done: isShipped || isCancelled,
+        active: isShipped && !isDelivered,
+      },
+      {
+        key: 'delivery',
+        label: isDelivered ? 'Delivered' : 'Delivery',
+        dateLabel: isCancelled ? 'Closed' : expectedDeliveryFull,
+        done: isDelivered,
+        active: isOutForDelivery || isDelivered,
+      },
+    ],
+    timelineEvents: buildOrderTimelineEvents(order),
+  };
+}
+
+export function formatLiveDeliveryAddress(order: OrderRecord): {
+  label: 'Home' | 'Work' | 'Warehouse';
+  fullAddress: string;
+  recipientLine: string;
+} {
+  const label = order.addressLabel || (isWholesaleOrderRecord(order) ? 'Warehouse' : 'Home');
+  const fullAddress = [
+    order.addr,
+    order.city,
+    order.state,
+    order.pin ? `- ${order.pin}` : '',
+    order.region ? `(${order.region})` : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
+    .replace(', - ', ' - ')
+    .replace(', (', ' (');
+  const recipientLine = [order.name, order.phone].filter(Boolean).join(' · ');
+  return { label, fullAddress, recipientLine };
+}
+
+export function buildCancelledOrderPatch(
+  order: OrderRecord,
+  reason: string,
+  customNote?: string,
+  nowTs = Date.now(),
+): { patch?: Partial<OrderRecord>; error?: string } {
+  const statusNorm = String(order.status || '').trim().toLowerCase();
+  if (statusNorm === 'delivered') {
+    return { error: 'Delivered orders cannot be cancelled. Request a 7-day return instead.' };
+  }
+  if (statusNorm === 'cancelled' || statusNorm === 'canceled') {
+    return { error: 'This order is already cancelled.' };
+  }
+  const cleanReason = String(reason || '').trim();
+  if (!cleanReason) {
+    return { error: 'Please select a reason for cancellation.' };
+  }
+  const noteText = String(customNote || '').trim();
+  const fullReason = noteText ? `${cleanReason}: ${noteText}` : cleanReason;
+  const existingHistory = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  const nextHistory: OrderStatusHistoryItem[] = [
+    ...existingHistory,
+    {
+      status: 'Cancelled',
+      title: 'Order Cancelled',
+      subtitle: `Cancelled by customer · ${fullReason}`,
+      ts: nowTs,
+    },
+  ];
+  const smsMessage = `ZAVRA: Hi ${order.name}, your order #${order.id} has been cancelled (${cleanReason}).`;
+
+  return {
+    patch: {
+      status: 'Cancelled',
+      cancelReason: fullReason,
+      cancelledAt: nowTs,
+      statusHistory: nextHistory,
+      smsMessage,
+      smsSentAt: nowTs,
+    },
+  };
+}
+
+export function buildCustomerOrderEditPatch(
+  order: OrderRecord,
+  input: {
+    phone?: string;
+    addr?: string;
+    city?: string;
+    state?: string;
+    pin?: string;
+    addressLabel?: 'Home' | 'Work' | 'Warehouse';
+  },
+  nowTs = Date.now(),
+): { patch?: Partial<OrderRecord>; error?: string } {
+  const statusNorm = String(order.status || '').trim().toLowerCase();
+  if (statusNorm === 'cancelled' || statusNorm === 'canceled' || statusNorm === 'delivered') {
+    return { error: 'Completed or cancelled orders cannot be modified.' };
+  }
+
+  const patch: Partial<OrderRecord> = {};
+  const changes: string[] = [];
+
+  if (input.phone !== undefined) {
+    const cleanPhone = String(input.phone).trim();
+    const digits = cleanPhone.replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15) {
+      return { error: 'Please enter a valid 7 to 15 digit phone number.' };
+    }
+    patch.phone = cleanPhone;
+    changes.push(`Contact number updated to ${cleanPhone}`);
+  }
+
+  const hasAddressUpdate =
+    input.addr !== undefined ||
+    input.city !== undefined ||
+    input.state !== undefined ||
+    input.pin !== undefined;
+
+  if (hasAddressUpdate) {
+    if (['shipped', 'out for delivery'].includes(statusNorm)) {
+      return { error: 'Delivery address cannot be changed after the order is shipped.' };
+    }
+    const nextAddr = (input.addr ?? order.addr).trim();
+    const nextCity = (input.city ?? order.city).trim();
+    const nextState = (input.state ?? order.state).trim();
+    const nextPin = (input.pin ?? order.pin).trim();
+    if (!nextAddr || !nextCity || !nextState || !nextPin) {
+      return { error: 'Please complete street address, city, state, and postal code.' };
+    }
+    patch.addr = nextAddr;
+    patch.city = nextCity;
+    patch.state = nextState;
+    patch.pin = nextPin;
+    if (input.addressLabel) patch.addressLabel = input.addressLabel;
+    changes.push(`Delivery address updated to ${nextAddr}, ${nextCity}, ${nextState} - ${nextPin}`);
+  }
+
+  if (changes.length === 0) {
+    return { error: 'No changes detected.' };
+  }
+
+  const existingHistory = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  patch.statusHistory = [
+    ...existingHistory,
+    {
+      status: order.status || 'Pending',
+      title: hasAddressUpdate ? 'Delivery Address Updated' : 'Contact Phone Updated',
+      subtitle: changes.join(' · '),
+      ts: nowTs,
+    },
+  ];
+
+  return { patch };
+}
+
 

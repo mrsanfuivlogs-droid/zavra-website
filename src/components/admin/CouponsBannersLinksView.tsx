@@ -660,7 +660,14 @@ export const CouponsBannersLinksView: React.FC<CouponsBannersLinksViewProps> = (
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3EFFC]">
-                {marketingLinks.map((lnk) => (
+                {marketingLinks.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 px-4 text-center text-xs text-[#6B5F86]">
+                      No smart campaign links added yet (0 clicks). Click &ldquo;Add Link&rdquo; above to create tracked bio or campaign redirects.
+                    </td>
+                  </tr>
+                ) : (
+                  marketingLinks.map((lnk) => (
                   <tr key={lnk.id} className="hover:bg-[#FAF8FF]">
                     <td className="py-3 px-4 font-bold text-[#1F1638]">{lnk.label}</td>
                     <td className="py-3 px-3 font-mono text-[#7C3AED]">
@@ -723,7 +730,8 @@ export const CouponsBannersLinksView: React.FC<CouponsBannersLinksViewProps> = (
                       </div>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

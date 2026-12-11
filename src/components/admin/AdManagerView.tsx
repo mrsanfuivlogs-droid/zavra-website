@@ -183,7 +183,8 @@ export const AdManagerView: React.FC<AdManagerViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              void navigator.clipboard?.writeText('https://www.zavra.in/feeds/meta-catalog.xml');
+              const feedUrl = `${window.location.origin}/api/meta/catalog.xml`;
+              void navigator.clipboard?.writeText(feedUrl);
               onToast('Copied Meta Product Feed XML URL');
             }}
             className="w-full h-9 rounded-xl bg-[#F5F0FF] hover:bg-[#EDE9FE] text-[#5B21B6] font-semibold inline-flex items-center justify-center gap-1.5"
@@ -241,7 +242,7 @@ export const AdManagerView: React.FC<AdManagerViewProps> = ({
             </h2>
           </div>
 
-          <div className="inline-flex bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Filter ad platform">
+          <div className="flex flex-wrap bg-[#F5F0FF] p-1 rounded-xl gap-1" role="group" aria-label="Filter ad platform">
             {(['All', 'Instagram', 'Facebook', 'Google'] as const).map((p) => (
               <button
                 key={p}
@@ -272,7 +273,14 @@ export const AdManagerView: React.FC<AdManagerViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3EFFC]">
-              {filtered.map((c) => {
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 px-4 text-center text-xs text-[#6B5F86]">
+                    No active ad campaigns created yet (₹0 spend / ₹0 revenue). Create a campaign above or configure Meta Pixel &amp; Conversions API under Marketing &amp; Integrations.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((c) => {
                 const roas = c.spendInr > 0 ? (c.revenueInr / c.spendInr).toFixed(2) : '—';
                 return (
                   <tr key={c.id} className="hover:bg-[#FAF8FF]">
@@ -342,7 +350,7 @@ export const AdManagerView: React.FC<AdManagerViewProps> = ({
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>

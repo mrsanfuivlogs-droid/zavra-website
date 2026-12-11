@@ -1293,11 +1293,20 @@ export const POLICY_PAGES: Record<string, { title: string; sections: { heading: 
     ],
   },
   'privacy-policy': {
-    title: 'Privacy Policy',
+    title: 'Privacy Policy & Tracking Disclosure',
     sections: [
       {
-        heading: 'Data Protection',
+        heading: 'Data Protection & Order Fulfillment',
         body: 'We collect only the contact and delivery details necessary to fulfill your orders securely via Firebase and courier partners. Your bag and wishlist stay saved locally for convenience.',
+      },
+      {
+        heading: 'Meta Pixel, Conversions API (CAPI) & Ad Attribution',
+        bullets: [
+          'When you accept marketing cookies, ZAVRA uses Meta Pixel and server-side Conversions API (CAPI) to measure PageView, ViewContent, Search, AddToCart, InitiateCheckout, AddPaymentInfo, and Purchase events in INR.',
+          'All customer contact fields sent via server-side CAPI are cryptographically hashed (SHA-256) prior to transmission and paired with unique event IDs to prevent duplicate reporting.',
+          'Campaign UTM parameters (utm_source, utm_medium, utm_campaign) are stored locally in your browser to understand which lookbooks and ads helped you discover ZAVRA.',
+          'You may choose Essential Only at any time via the Cookie & Ad Preferences prompt to disable non-essential marketing pixels.',
+        ],
       },
     ],
   },

@@ -424,10 +424,10 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleLink('i-track-order')}
+                  onClick={() => handleLink('orders')}
                   className="block w-full text-left py-2 text-[#6B6259] hover:text-[#151311]"
                 >
-                  Track Order
+                  My Orders &amp; Live Track
                 </button>
                 <button
                   type="button"

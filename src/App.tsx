@@ -50,7 +50,19 @@ import {
   CheckoutView,
   InfoPolicyView,
 } from './components/CartCheckoutViews';
+import { CustomerOrdersView } from './components/CustomerOrdersView';
 import { Footer } from './components/Footer';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
+import {
+  COOKIE_CONSENT_EVENT,
+  captureUtmFromUrl,
+  getTrackingConsent,
+  initMetaPixel,
+  parseProductDeepLinkFromSearch,
+  saveUtmAttribution,
+  syncDomainVerificationMetaTag,
+  trackMetaConversionEvent,
+} from './utils/metaTracking';
 
 const STORAGE_KEYS = {
   cart: 'zv_cart_v2',
@@ -124,14 +136,50 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Listen to browser hash navigation
+  // Listen to browser hash navigation & capture initial ?product= / UTM query links
   useEffect(() => {
+    const utm = captureUtmFromUrl(window.location.search, `${window.location.pathname}${window.location.hash}`);
+    if (utm) saveUtmAttribution(utm);
+
+    const deepProductId = parseProductDeepLinkFromSearch(window.location.search);
+    if (deepProductId && !window.location.hash) {
+      const nextHash = `p-${deepProductId}`;
+      window.location.hash = nextHash;
+      setHash(nextHash);
+    }
+
     const onHashChange = () => {
       setHash(window.location.hash.replace(/^#/, ''));
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Hydrate server-side Meta public config fallback (never contains tokens)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/meta/public-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg: {
+        pixelId?: string;
+        pixelEnabled?: boolean;
+        capiEnabled?: boolean;
+        domainVerification?: string;
+      } | null) => {
+        if (!active || !cfg) return;
+        setSiteConfig((prev) => ({
+          ...prev,
+          metaPixelId: prev.metaPixelId || cfg.pixelId || '',
+          metaPixelEnabled: prev.metaPixelEnabled || Boolean(cfg.pixelEnabled),
+          metaCapiEnabled: prev.metaCapiEnabled ?? Boolean(cfg.capiEnabled),
+          metaDomainVerification: prev.metaDomainVerification || cfg.domainVerification || '',
+        }));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
   const readAdminCatalogCache = <T,>(field: string, fallback: T): T => {
@@ -187,28 +235,31 @@ export default function App() {
       applyStoreSnapshot(snap);
     });
 
+    const applyOverrideObject = (parsed: Record<string, unknown>) => {
+      if (Array.isArray(parsed.products)) setProducts(parsed.products as Product[]);
+      if (Array.isArray(parsed.categories)) {
+        setCategories(normalizeStoreCategories(parsed.categories as CategoryGroup[]));
+      }
+      if (Array.isArray(parsed.homeSections)) setHomeSections(parsed.homeSections as HomeSection[]);
+      if (Array.isArray(parsed.heroSlides)) setHeroSlides(parsed.heroSlides as HeroSlide[]);
+      if (Array.isArray(parsed.wholesaleProducts)) {
+        setWholesaleProducts(parsed.wholesaleProducts as WholesaleProduct[]);
+      }
+      if (Array.isArray(parsed.wholesaleBanners)) {
+        setWholesaleBanners(parsed.wholesaleBanners as WholesaleBanner[]);
+      }
+      if (parsed.wholesaleCatImages && typeof parsed.wholesaleCatImages === 'object') {
+        setWholesaleCatImages(parsed.wholesaleCatImages as Record<string, string>);
+      }
+      if (parsed.siteConfig && typeof parsed.siteConfig === 'object') {
+        setSiteConfig(parsed.siteConfig as SiteConfig);
+      }
+    };
+
     const onStorageSync = (e: StorageEvent) => {
       if (e.key !== 'zv_admin_catalog_overrides_v1' || !e.newValue) return;
       try {
-        const parsed = JSON.parse(e.newValue) as Record<string, unknown>;
-        if (Array.isArray(parsed.products)) setProducts(parsed.products as Product[]);
-        if (Array.isArray(parsed.categories)) {
-          setCategories(normalizeStoreCategories(parsed.categories as CategoryGroup[]));
-        }
-        if (Array.isArray(parsed.homeSections)) setHomeSections(parsed.homeSections as HomeSection[]);
-        if (Array.isArray(parsed.heroSlides)) setHeroSlides(parsed.heroSlides as HeroSlide[]);
-        if (Array.isArray(parsed.wholesaleProducts)) {
-          setWholesaleProducts(parsed.wholesaleProducts as WholesaleProduct[]);
-        }
-        if (Array.isArray(parsed.wholesaleBanners)) {
-          setWholesaleBanners(parsed.wholesaleBanners as WholesaleBanner[]);
-        }
-        if (parsed.wholesaleCatImages && typeof parsed.wholesaleCatImages === 'object') {
-          setWholesaleCatImages(parsed.wholesaleCatImages as Record<string, string>);
-        }
-        if (parsed.siteConfig && typeof parsed.siteConfig === 'object') {
-          setSiteConfig(parsed.siteConfig as SiteConfig);
-        }
+        applyOverrideObject(JSON.parse(e.newValue) as Record<string, unknown>);
       } catch {
         // Ignore malformed cache updates
       }
@@ -324,6 +375,19 @@ export default function App() {
       }
       return [...prev, { key, productId: product.id, size, color, qty }];
     });
+    void trackMetaConversionEvent({
+      eventName: 'AddToCart',
+      dedupeKey: `${key}_${Date.now()}_${cartCount}`,
+      pixelId: siteConfig.metaPixelId,
+      pixelEnabled: siteConfig.metaPixelEnabled,
+      capiEnabled: siteConfig.metaCapiEnabled,
+      testEventCode: siteConfig.metaTestEventCode,
+      valueInr: product.p * qty,
+      contentIds: [product.id],
+      contentType: 'product',
+      contentName: product.n,
+      numItems: qty,
+    });
     if (goCheckout) {
       navigate('checkout');
     } else {
@@ -351,12 +415,33 @@ export default function App() {
   };
 
   const handleUpdateWholesaleCart = (id: string, qty: number) => {
+    const prevQty = wholesaleCart[id] || 0;
     setWholesaleCart((prev) => {
       const next = { ...prev };
       if (qty <= 0) delete next[id];
       else next[id] = qty;
       return next;
     });
+    if (qty > prevQty) {
+      const addedQty = qty - prevQty;
+      const wp = wholesaleProducts.find((p) => p.id === id);
+      const rp = !wp ? products.find((p) => p.id === id) : undefined;
+      const unitPrice = wp?.price ?? rp?.p ?? 0;
+      const itemName = wp?.name || rp?.n || id;
+      void trackMetaConversionEvent({
+        eventName: 'AddToCart',
+        dedupeKey: `ws_${id}_${qty}_${Date.now()}`,
+        pixelId: siteConfig.metaPixelId,
+        pixelEnabled: siteConfig.metaPixelEnabled,
+        capiEnabled: siteConfig.metaCapiEnabled,
+        testEventCode: siteConfig.metaTestEventCode,
+        valueInr: unitPrice * addedQty,
+        contentIds: [id],
+        contentType: 'product',
+        contentName: itemName,
+        numItems: addedQty,
+      });
+    }
   };
 
   const isAdminRoute = isAdminRouteMatch(window.location.pathname, hash);
@@ -382,7 +467,39 @@ export default function App() {
     if (!isAdminRoute && siteConfig.metaTitle) {
       document.title = siteConfig.metaTitle;
     }
-  }, [isAdminRoute, siteConfig.metaTitle]);
+    syncDomainVerificationMetaTag(siteConfig.metaDomainVerification);
+  }, [isAdminRoute, siteConfig.metaTitle, siteConfig.metaDomainVerification]);
+
+  // Global Meta Pixel initialization + PageView tracking (strictly gated on Cookie Consent)
+  const [consentTick, setConsentTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setConsentTick((v) => v + 1);
+    window.addEventListener(COOKIE_CONSENT_EVENT, bump);
+    return () => window.removeEventListener(COOKIE_CONSENT_EVENT, bump);
+  }, []);
+
+  useEffect(() => {
+    if (isAdminRoute) return;
+    if (getTrackingConsent() !== 'accepted') return;
+    initMetaPixel(siteConfig.metaPixelId, Boolean(siteConfig.metaPixelEnabled));
+    const pageKey = `${window.location.pathname}#${hash || 'home'}`;
+    void trackMetaConversionEvent({
+      eventName: 'PageView',
+      dedupeKey: `pv_${pageKey}_${consentTick}`,
+      pixelId: siteConfig.metaPixelId,
+      pixelEnabled: siteConfig.metaPixelEnabled,
+      capiEnabled: siteConfig.metaCapiEnabled,
+      testEventCode: siteConfig.metaTestEventCode,
+    });
+  }, [
+    isAdminRoute,
+    hash,
+    consentTick,
+    siteConfig.metaPixelId,
+    siteConfig.metaPixelEnabled,
+    siteConfig.metaCapiEnabled,
+    siteConfig.metaTestEventCode,
+  ]);
 
   const renderMainContent = () => {
     if (!isAdminRoute && siteConfig.maintenanceMode) {
@@ -552,6 +669,7 @@ export default function App() {
           products={visibleProducts}
           currency={currency}
           wishlist={wishlist}
+          siteConfig={siteConfig}
           onToggleWishlist={toggleWishlist}
           onAddToCart={handleAddToCart}
           onNavigate={navigate}
@@ -583,6 +701,22 @@ export default function App() {
           siteConfig={siteConfig}
           onRemoveEntry={handleRemoveCartEntry}
           onOrderComplete={() => setCart([])}
+          onNavigate={navigate}
+          onToast={showToast}
+        />
+      );
+    }
+
+    if (hash === 'orders' || hash === 'track' || hash === 'i-track-order' || hash.startsWith('order-')) {
+      const selectedOrderId = hash.startsWith('order-') ? hash.slice(6) : null;
+      return (
+        <CustomerOrdersView
+          selectedOrderId={selectedOrderId}
+          currency={currency}
+          user={user}
+          products={visibleProducts}
+          wholesaleProducts={wholesaleProducts}
+          siteConfig={siteConfig}
           onNavigate={navigate}
           onToast={showToast}
         />
@@ -629,7 +763,20 @@ export default function App() {
           onChangeCurrency={setCurrency}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onSearchSubmit={() => navigate('search')}
+          onSearchSubmit={() => {
+            if (searchQuery.trim()) {
+              void trackMetaConversionEvent({
+                eventName: 'Search',
+                dedupeKey: `search_${searchQuery.trim().toLowerCase()}_${Math.floor(Date.now() / 3000)}`,
+                pixelId: siteConfig.metaPixelId,
+                pixelEnabled: siteConfig.metaPixelEnabled,
+                capiEnabled: siteConfig.metaCapiEnabled,
+                testEventCode: siteConfig.metaTestEventCode,
+                searchString: searchQuery.trim(),
+              });
+            }
+            navigate('search');
+          }}
           cartCount={cartCount}
           wishlistCount={wishlist.length}
           userLabel={user?.displayName || user?.email?.split('@')[0] || null}
@@ -642,7 +789,13 @@ export default function App() {
 
       <main className="flex-1">{renderMainContent()}</main>
 
-      {!isAdminRoute && <Footer siteConfig={siteConfig} onNavigate={navigate} />}
+      {!isAdminRoute && (
+        <Footer
+          siteConfig={siteConfig}
+          isWholesaleRoute={isWholesaleRoute}
+          onNavigate={navigate}
+        />
+      )}
 
       {/* Mobile Bottom Quick Bar (Matches Reference Screenshots) */}
       {!isWholesaleRoute && !isAdminRoute && (
@@ -697,6 +850,8 @@ export default function App() {
         onNavigate={navigate}
         onToast={showToast}
       />
+
+      {!isAdminRoute && <CookieConsentBanner onNavigate={navigate} />}
 
       {toast && (
         <div

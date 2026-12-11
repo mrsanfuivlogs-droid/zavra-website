@@ -44,6 +44,7 @@ const VALID_ADMIN_TABS: AdminSectionTab[] = [
   'banners',
   'gst',
   'ads',
+  'integrations',
   'returns',
   'support',
   'notifications',

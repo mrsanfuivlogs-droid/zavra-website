@@ -7,12 +7,19 @@ import {
   Landmark,
   ReceiptText,
 } from 'lucide-react';
-import type { CurrencyCode, GstSettlementRecord, Product, SiteConfig } from '../../types/zavra';
+import type {
+  CurrencyCode,
+  GstSettlementRecord,
+  OrderRecord,
+  Product,
+  SiteConfig,
+} from '../../types/zavra';
 import { formatPrice } from '../../utils/zavraLogic';
-import { buildCsvDownload, computeGstSummary } from '../../utils/adminAnalytics';
+import { buildCsvDownload, computeLiveGstFromOrders } from '../../utils/adminAnalytics';
 import { AdminKpiStrip } from './AdminKpiStrip';
 
 interface GstSettlementViewProps {
+  orders: OrderRecord[];
   settlements: GstSettlementRecord[];
   products: Product[];
   siteConfig: SiteConfig;
@@ -23,6 +30,7 @@ interface GstSettlementViewProps {
 }
 
 export const GstSettlementView: React.FC<GstSettlementViewProps> = ({
+  orders,
   settlements,
   products,
   siteConfig,
@@ -35,8 +43,8 @@ export const GstSettlementView: React.FC<GstSettlementViewProps> = ({
   const [regionFilter, setRegionFilter] = useState<string>('ALL');
 
   const gstSummary = useMemo(
-    () => computeGstSummary(settlements, products),
-    [settlements, products],
+    () => computeLiveGstFromOrders(orders, settlements, products),
+    [orders, settlements, products],
   );
 
   const filteredSettlements = useMemo(
@@ -144,7 +152,8 @@ export const GstSettlementView: React.FC<GstSettlementViewProps> = ({
           </label>
           <input
             type="text"
-            value={siteConfig.gstin ?? '19AAACZ4829K1Z5'}
+            value={siteConfig.gstin ?? ''}
+            placeholder="Enter 15-digit GSTIN"
             onChange={(e) =>
               onUpdateSiteConfig((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))
             }
@@ -200,7 +209,14 @@ export const GstSettlementView: React.FC<GstSettlementViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3EFFC]">
-              {filteredSettlements.map((s) => {
+              {filteredSettlements.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 px-4 text-center text-xs text-[#6B5F86]">
+                    No gateway payout settlements recorded yet (₹0). Real order tax &amp; settlement calculations update above automatically when orders are placed.
+                  </td>
+                </tr>
+              ) : (
+                filteredSettlements.map((s) => {
                 const gstTotal = s.cgstInr + s.sgstInr + s.igstInr;
                 return (
                   <tr key={s.id} className="hover:bg-[#FAF8FF]">
@@ -267,7 +283,7 @@ export const GstSettlementView: React.FC<GstSettlementViewProps> = ({
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>

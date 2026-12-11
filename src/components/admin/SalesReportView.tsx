@@ -126,7 +126,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
 
       {/* Filter Toolbar */}
       <div className="bg-white border border-[#EAE5FA] rounded-2xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Sales timeframe">
+        <div className="flex flex-wrap gap-1 bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Sales timeframe">
           {(
             [
               ['7d', '7 Days'],
@@ -151,7 +151,7 @@ export const SalesReportView: React.FC<SalesReportViewProps> = ({
           ))}
         </div>
 
-        <div className="inline-flex bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Sales channel">
+        <div className="flex flex-wrap gap-1 bg-[#F5F0FF] p-1 rounded-xl" role="group" aria-label="Sales channel">
           {(
             [
               ['all', 'All Channels'],

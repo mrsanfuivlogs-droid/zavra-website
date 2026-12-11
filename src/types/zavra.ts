@@ -150,6 +150,24 @@ export interface CheckoutFormInput {
   isInternational: boolean;
 }
 
+export interface OrderStatusHistoryItem {
+  status: string;
+  title: string;
+  subtitle?: string;
+  ts: number;
+}
+
+export interface UtmAttribution {
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  utm_content?: string;
+  utm_term?: string;
+  fbclid?: string;
+  landingPath?: string;
+  capturedAt?: number;
+}
+
 export interface OrderRecord {
   id: string;
   uid: string;
@@ -172,6 +190,14 @@ export interface OrderRecord {
   smsSent?: boolean;
   smsMessage?: string;
   smsSentAt?: number;
+  cancelReason?: string;
+  cancelledAt?: number;
+  etaText?: string;
+  rating?: number;
+  addressLabel?: 'Home' | 'Work' | 'Warehouse';
+  statusHistory?: OrderStatusHistoryItem[];
+  utmAttribution?: UtmAttribution;
+  metaEventId?: string;
   items: {
     pid: string;
     n: string;
@@ -180,6 +206,7 @@ export interface OrderRecord {
     q: number;
     p: number;
     cat: string;
+    img?: string;
   }[];
 }
 
@@ -220,6 +247,11 @@ export interface SiteConfig {
   freeDeliveryThresholdInr?: number;
   adminPinTimeoutMin?: number;
   logoUrl?: string;
+  metaPixelId?: string;
+  metaPixelEnabled?: boolean;
+  metaCapiEnabled?: boolean;
+  metaDomainVerification?: string;
+  metaTestEventCode?: string;
 }
 
 export type DeliveryRegion = 'India' | 'International';
@@ -395,6 +427,7 @@ export type AdminSectionTab =
   | 'banners'
   | 'gst'
   | 'ads'
+  | 'integrations'
   | 'returns'
   | 'support'
   | 'notifications'

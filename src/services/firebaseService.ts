@@ -24,6 +24,7 @@ import {
   addDoc,
   getDoc,
   getDocs,
+  onSnapshot,
   type Firestore,
 } from 'firebase/firestore';
 import type {
@@ -182,6 +183,11 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   featNotif: true,
   autoSmsOnOrder: true,
   freeDeliveryThresholdInr: 999,
+  metaPixelId: '',
+  metaPixelEnabled: false,
+  metaCapiEnabled: false,
+  metaDomainVerification: '',
+  metaTestEventCode: '',
 };
 
 export interface StoreSnapshot {
@@ -446,6 +452,13 @@ export async function loadLiveStore(): Promise<StoreSnapshot> {
               ? Number(siteDoc.freeDeliveryThresholdInr)
               : undefined,
           logoUrl: siteDoc.logoUrl ? String(siteDoc.logoUrl) : undefined,
+          metaPixelId: siteDoc.metaPixelId ? String(siteDoc.metaPixelId) : '',
+          metaPixelEnabled: Boolean(siteDoc.metaPixelEnabled),
+          metaCapiEnabled: Boolean(siteDoc.metaCapiEnabled),
+          metaDomainVerification: siteDoc.metaDomainVerification
+            ? String(siteDoc.metaDomainVerification)
+            : '',
+          metaTestEventCode: siteDoc.metaTestEventCode ? String(siteDoc.metaTestEventCode) : '',
         }
       : DEFAULT_SITE_CONFIG;
 
@@ -481,6 +494,40 @@ export async function loadCatalogueItemDoc(slugName: string): Promise<CatalogueI
 }
 
 export const LIVE_ORDERS_STORAGE_KEY = 'zv_live_orders_v1';
+export const MY_ORDER_IDS_STORAGE_KEY = 'zv_my_order_ids_v1';
+export const ORDERS_UPDATED_EVENT = 'zavra-orders-updated';
+
+function dispatchOrdersUpdatedEvent(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ORDERS_UPDATED_EVENT));
+    }
+  } catch {
+    // Ignore non-browser environments
+  }
+}
+
+export function readSavedCustomerOrderIds(): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(MY_ORDER_IDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberCustomerOrderId(orderId: string): void {
+  try {
+    if (typeof localStorage === 'undefined' || !orderId) return;
+    const prev = readSavedCustomerOrderIds().filter((id) => id !== orderId);
+    localStorage.setItem(MY_ORDER_IDS_STORAGE_KEY, JSON.stringify([orderId, ...prev].slice(0, 60)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function readLocalLiveOrders(): OrderRecord[] {
   try {
@@ -503,9 +550,15 @@ export function writeLocalLiveOrders(orders: OrderRecord[]): void {
   }
 }
 
-export async function submitOrderToFirebase(order: OrderRecord): Promise<void> {
+function upsertLocalLiveOrder(order: OrderRecord): void {
   const existing = readLocalLiveOrders().filter((o) => o.id !== order.id);
   writeLocalLiveOrders([order, ...existing]);
+  dispatchOrdersUpdatedEvent();
+}
+
+export async function submitOrderToFirebase(order: OrderRecord): Promise<void> {
+  rememberCustomerOrderId(order.id);
+  upsertLocalLiveOrder(order);
   const { db } = getFirebase();
   await setDoc(doc(db, 'orders', order.id), order);
 }
@@ -522,18 +575,239 @@ export async function adminLoadAllOrders(): Promise<OrderRecord[]> {
       const ord = { ...(d.data() as OrderRecord), id: d.id };
       merged.set(ord.id, ord);
     }
-  } catch {
-    try {
-      const restDocs = await fetchFirestoreCollectionRest('orders');
-      for (const d of restDocs) {
-        const ord = { ...(d.data() as unknown as OrderRecord), id: d.id };
-        merged.set(ord.id, ord);
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code !== 'permission-denied' && authInstance?.currentUser) {
+      try {
+        const restDocs = await fetchFirestoreCollectionRest('orders');
+        for (const d of restDocs) {
+          const ord = { ...(d.data() as unknown as OrderRecord), id: d.id };
+          merged.set(ord.id, ord);
+        }
+      } catch {
+        // Offline or restricted permissions; return local live orders only
       }
-    } catch {
-      // Offline or restricted permissions; return local live orders only
     }
   }
   return Array.from(merged.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+export async function fetchOrderByIdLive(orderId: string): Promise<OrderRecord | null> {
+  const cleanId = String(orderId || '').trim().replace(/^#/, '');
+  if (!cleanId) return null;
+  const localMatch = readLocalLiveOrders().find((o) => o.id.toUpperCase() === cleanId.toUpperCase()) || null;
+  try {
+    const { db } = getFirebase();
+    const snap = await getDoc(doc(db, 'orders', cleanId));
+    if (snap.exists()) {
+      const remoteOrd = { ...(snap.data() as OrderRecord), id: snap.id };
+      upsertLocalLiveOrder(remoteOrd);
+      return remoteOrd;
+    }
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code !== 'permission-denied' && authInstance?.currentUser) {
+      try {
+        const payload = (await fetchJsonWithTimeout(
+          `${FIRESTORE_REST_BASE}/orders/${encodeURIComponent(cleanId)}`,
+        )) as unknown;
+        const decoded = decodeFirestoreDocument(payload);
+        if (decoded) {
+          const remoteOrd = { ...(decoded.data as unknown as OrderRecord), id: decoded.id };
+          upsertLocalLiveOrder(remoteOrd);
+          return remoteOrd;
+        }
+      } catch {
+        // Fall back to local cache
+      }
+    }
+  }
+  return localMatch;
+}
+
+export async function loadCustomerOrders(savedIds?: string[]): Promise<OrderRecord[]> {
+  const merged = new Map<string, OrderRecord>();
+  for (const localOrd of readLocalLiveOrders()) {
+    if (localOrd && localOrd.id) merged.set(localOrd.id, localOrd);
+  }
+  if (authInstance?.currentUser) {
+    try {
+      const allRemote = await adminLoadAllOrders();
+      for (const ord of allRemote) {
+        merged.set(ord.id, ord);
+      }
+    } catch {
+      // Fallback to targeted IDs below
+    }
+    const targetIds = Array.from(new Set([...(savedIds || []), ...readSavedCustomerOrderIds()])).slice(0, 20);
+    if (targetIds.length > 0) {
+      await Promise.allSettled(
+        targetIds.map(async (id) => {
+          if (merged.has(id)) return;
+          const ord = await fetchOrderByIdLive(id);
+          if (ord) merged.set(ord.id, ord);
+        }),
+      );
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+export function subscribeOrderLive(
+  orderId: string,
+  onUpdate: (order: OrderRecord | null) => void,
+): () => void {
+  const cleanId = String(orderId || '').trim().replace(/^#/, '');
+  if (!cleanId) return () => {};
+
+  const emitFromLocal = () => {
+    const found =
+      readLocalLiveOrders().find((o) => o.id.toUpperCase() === cleanId.toUpperCase()) || null;
+    if (found) onUpdate(found);
+  };
+
+  emitFromLocal();
+
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === LIVE_ORDERS_STORAGE_KEY || e.key === null) emitFromLocal();
+  };
+  const onCustom = () => emitFromLocal();
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(ORDERS_UPDATED_EVENT, onCustom);
+  }
+
+  let unsubFirestore: (() => void) | null = null;
+  try {
+    const { db } = getFirebase();
+    unsubFirestore = onSnapshot(
+      doc(db, 'orders', cleanId),
+      (snap) => {
+        if (snap.exists()) {
+          const remoteOrd = { ...(snap.data() as OrderRecord), id: snap.id };
+          const existing = readLocalLiveOrders().filter((o) => o.id !== remoteOrd.id);
+          writeLocalLiveOrders([remoteOrd, ...existing]);
+          onUpdate(remoteOrd);
+        }
+      },
+      () => {
+        // Permission or offline; local listeners remain active
+      },
+    );
+  } catch {
+    // Ignore Firebase snapshot failure when offline
+  }
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(ORDERS_UPDATED_EVENT, onCustom);
+    }
+    if (unsubFirestore) unsubFirestore();
+  };
+}
+
+export function subscribeOrdersFeedLive(onChange: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === LIVE_ORDERS_STORAGE_KEY || e.key === null) onChange();
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(ORDERS_UPDATED_EVENT, onChange);
+  }
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(ORDERS_UPDATED_EVENT, onChange);
+    }
+  };
+}
+
+export function subscribeAdminOrdersLive(
+  onOrders: (orders: OrderRecord[]) => void,
+): () => void {
+  let remoteOrders: Map<string, OrderRecord> = new Map();
+
+  const emitMerged = () => {
+    const merged = new Map<string, OrderRecord>();
+    for (const localOrd of readLocalLiveOrders()) {
+      if (localOrd && localOrd.id) merged.set(localOrd.id, localOrd);
+    }
+    for (const [id, remoteOrd] of remoteOrders.entries()) {
+      merged.set(id, remoteOrd);
+    }
+    onOrders(Array.from(merged.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0)));
+  };
+
+  emitMerged();
+  void adminLoadAllOrders().then((initial) => {
+    for (const ord of initial) {
+      if (ord && ord.id) remoteOrders.set(ord.id, ord);
+    }
+    emitMerged();
+  });
+
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === LIVE_ORDERS_STORAGE_KEY || e.key === null) {
+      emitMerged();
+    }
+  };
+  const onCustom = () => {
+    emitMerged();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(ORDERS_UPDATED_EVENT, onCustom);
+  }
+
+  let unsubFirestore: (() => void) | null = null;
+  try {
+    const { db } = getFirebase();
+    unsubFirestore = onSnapshot(
+      collection(db, 'orders'),
+      (snap) => {
+        const nextRemote = new Map<string, OrderRecord>();
+        for (const d of snap.docs) {
+          const ord = { ...(d.data() as OrderRecord), id: d.id };
+          nextRemote.set(ord.id, ord);
+        }
+        remoteOrders = nextRemote;
+        emitMerged();
+      },
+      () => {
+        // Fallback smoothly to local live orders + REST loader
+      },
+    );
+  } catch {
+    // Ignore offline snapshot initialization failures
+  }
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(ORDERS_UPDATED_EVENT, onCustom);
+    }
+    if (unsubFirestore) unsubFirestore();
+  };
+}
+
+export async function customerUpdateOrderRecord(
+  orderId: string,
+  patch: Partial<OrderRecord>,
+): Promise<void> {
+  const updatedLocal = readLocalLiveOrders().map((o) =>
+    o.id === orderId ? { ...o, ...patch } : o,
+  );
+  writeLocalLiveOrders(updatedLocal);
+  dispatchOrdersUpdatedEvent();
+  try {
+    const { db } = getFirebase();
+    await updateDoc(doc(db, 'orders', orderId), patch as Record<string, unknown>);
+  } catch {
+    // Updated locally; remote Firestore update may fail offline or due to guest security rules
+  }
 }
 
 export async function adminUpdateOrderStatus(orderId: string, status: string): Promise<void> {
@@ -541,6 +815,7 @@ export async function adminUpdateOrderStatus(orderId: string, status: string): P
     o.id === orderId ? { ...o, status } : o,
   );
   writeLocalLiveOrders(updatedLocal);
+  dispatchOrdersUpdatedEvent();
   const { db } = getFirebase();
   await updateDoc(doc(db, 'orders', orderId), { status });
 }
@@ -553,6 +828,7 @@ export async function adminUpdateOrderRecord(
     o.id === orderId ? { ...o, ...patch } : o,
   );
   writeLocalLiveOrders(updatedLocal);
+  dispatchOrdersUpdatedEvent();
   const { db } = getFirebase();
   await updateDoc(doc(db, 'orders', orderId), patch as Record<string, unknown>);
 }
@@ -560,6 +836,7 @@ export async function adminUpdateOrderRecord(
 export async function adminDeleteOrder(orderId: string): Promise<void> {
   const remaining = readLocalLiveOrders().filter((o) => o.id !== orderId);
   writeLocalLiveOrders(remaining);
+  dispatchOrdersUpdatedEvent();
   const { db } = getFirebase();
   await deleteDoc(doc(db, 'orders', orderId));
 }

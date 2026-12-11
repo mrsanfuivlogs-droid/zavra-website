@@ -1081,3 +1081,81 @@ export function buildCsvDownload(headers: string[], rows: (string | number)[][])
   return [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
 }
 
+export function mergeRealCouponUsage(coupons: CouponCode[], orders: OrderRecord[]): CouponCode[] {
+  const counts = new Map<string, number>();
+  for (const ord of orders) {
+    if (String(ord.status || '').toLowerCase() === 'cancelled') continue;
+    const code = String(ord.couponCode || '').trim().toUpperCase();
+    if (!code) continue;
+    counts.set(code, (counts.get(code) || 0) + 1);
+  }
+  return coupons.map((c) => ({
+    ...c,
+    usedCount: counts.get(String(c.code || '').trim().toUpperCase()) || 0,
+  }));
+}
+
+export function computeLiveGstFromOrders(
+  orders: OrderRecord[],
+  settlements: GstSettlementRecord[],
+  products: Product[],
+) {
+  const base = computeGstSummary(settlements, products);
+  const validOrders = orders.filter((o) => String(o.status || '').toLowerCase() !== 'cancelled');
+  if (validOrders.length === 0) {
+    return base;
+  }
+
+  let grossInr = base.grossInr;
+  let taxableInr = base.taxableInr;
+  let cgstInr = base.cgstInr;
+  let sgstInr = base.sgstInr;
+  let igstInr = base.igstInr;
+  let gatewayFeesInr = base.gatewayFeesInr;
+  let netSettledInr = base.netSettledInr;
+  let pendingSettlementInr = base.pendingSettlementInr;
+
+  for (const ord of validOrders) {
+    const total = Math.max(0, Number(ord.total || 0));
+    const isIntl =
+      ord.region === 'International' ||
+      String(ord.pay || '').toLowerCase().includes('international');
+    const rate = isIntl ? 0 : total > 2500 ? 0.12 : 0.05;
+    const taxable = Math.round(total / (1 + rate));
+    const gstAmt = Math.max(0, total - taxable);
+    const fee = Math.round(total * 0.02);
+    const net = Math.max(0, total - fee);
+    const isWb = String(ord.state || '').toLowerCase().includes('west bengal');
+
+    grossInr += total;
+    taxableInr += taxable;
+    gatewayFeesInr += fee;
+    if (isWb && !isIntl) {
+      const half = Math.floor(gstAmt / 2);
+      cgstInr += half;
+      sgstInr += gstAmt - half;
+    } else if (!isIntl) {
+      igstInr += gstAmt;
+    }
+    if (String(ord.status || '').toLowerCase() === 'delivered') {
+      netSettledInr += net;
+    } else {
+      pendingSettlementInr += net;
+    }
+  }
+
+  return {
+    ...base,
+    grossInr,
+    taxableInr,
+    cgstInr,
+    sgstInr,
+    igstInr,
+    totalGstInr: cgstInr + sgstInr + igstInr,
+    gatewayFeesInr,
+    netSettledInr,
+    pendingSettlementInr,
+  };
+}
+
+

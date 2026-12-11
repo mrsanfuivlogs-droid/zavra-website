@@ -12,6 +12,8 @@ import {
   computeAdMetrics,
   computeCouponDiscount,
   computeGstSummary,
+  computeLiveGstFromOrders,
+  mergeRealCouponUsage,
   mergeRequiredLogisticsDefaults,
 } from './adminAnalytics';
 import { INITIAL_PRODUCTS } from '../data/zavraCatalog';
@@ -161,4 +163,38 @@ test('mergeRequiredLogisticsDefaults merges Post Office / Dak and National & Int
   assert.ok(paymentGateways.some((g) => g.id === 'pg-national-partner'));
   assert.ok(paymentGateways.some((g) => g.id === 'pg-international-partner'));
 });
+
+test('mergeRealCouponUsage and computeLiveGstFromOrders yield strictly zero when no real orders exist', () => {
+  const emptyGst = computeLiveGstFromOrders([], [], INITIAL_PRODUCTS);
+  assert.equal(emptyGst.grossInr, 0);
+  assert.equal(emptyGst.totalGstInr, 0);
+  assert.equal(emptyGst.netSettledInr, 0);
+
+  const realCoupons = mergeRealCouponUsage(INITIAL_COUPONS, [
+    {
+      id: 'ZV-1',
+      uid: 'u1',
+      name: 'Riya',
+      phone: '999',
+      email: 'r@example.com',
+      addr: 'Park St',
+      city: 'Kolkata',
+      state: 'West Bengal',
+      pin: '700016',
+      pay: 'national',
+      status: 'Delivered',
+      couponCode: 'ZAVRA10',
+      total: 3150,
+      ship: 0,
+      ts: Date.now(),
+      region: 'India',
+      items: [],
+    },
+  ]);
+  const zavra10 = realCoupons.find((c) => c.code === 'ZAVRA10');
+  const bridal500 = realCoupons.find((c) => c.code === 'BRIDAL500');
+  assert.equal(zavra10?.usedCount, 1);
+  assert.equal(bridal500?.usedCount, 0);
+});
+
 

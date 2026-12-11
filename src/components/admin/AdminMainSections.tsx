@@ -1329,6 +1329,26 @@ export const OrdersManagementView: React.FC<OrdersManagementViewProps> = ({
                     Courier: {selectedOrder.selectedCourier}
                   </p>
                 )}
+                {selectedOrder.utmAttribution && (
+                  <p className="text-[10px] font-mono text-[#5B21B6] bg-[#F5F0FF] border border-[#E5DCFA] rounded-lg px-2 py-1">
+                    Ad Attribution: {selectedOrder.utmAttribution.utm_source || 'meta'} /{' '}
+                    {selectedOrder.utmAttribution.utm_medium || 'paid'} /{' '}
+                    {selectedOrder.utmAttribution.utm_campaign || 'fbclid'}
+                  </p>
+                )}
+                {selectedOrder.status === 'Cancelled' && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] space-y-0.5">
+                    <p className="font-bold">Cancelled Order</p>
+                    <p>
+                      Reason: {selectedOrder.cancelReason || 'Cancelled by customer'}
+                    </p>
+                    {selectedOrder.cancelledAt && (
+                      <p className="text-[10px] text-rose-600">
+                        At: {new Date(selectedOrder.cancelledAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">

@@ -14,7 +14,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import type { CurrencyCode, Product } from '../types/zavra';
+import type { CurrencyCode, Product, SiteConfig } from '../types/zavra';
 import { BIZ, CHEX, IM_MAP } from '../data/zavraCatalog';
 import {
   buildWhatsAppUrl,
@@ -23,6 +23,13 @@ import {
   parseMediaVideoSource,
   withBase,
 } from '../utils/zavraLogic';
+import {
+  COOKIE_CONSENT_EVENT,
+  getTrackingConsent,
+  restoreDefaultOpenGraphTags,
+  setProductOpenGraphTags,
+  trackMetaConversionEvent,
+} from '../utils/metaTracking';
 import { ProductCard } from './ProductCard';
 
 interface ProductDetailPageProps {
@@ -30,6 +37,7 @@ interface ProductDetailPageProps {
   products: Product[];
   currency: CurrencyCode;
   wishlist: string[];
+  siteConfig?: SiteConfig;
   onToggleWishlist: (id: string) => void;
   onAddToCart: (product: Product, size: string, color: string, qty: number, goCheckout?: boolean) => void;
   onNavigate: (hash: string) => void;
@@ -41,6 +49,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   products,
   currency,
   wishlist,
+  siteConfig,
   onToggleWishlist,
   onAddToCart,
   onNavigate,
@@ -63,6 +72,51 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setQty(1);
     setImgIdx(0);
   }, [productId, product]);
+
+  useEffect(() => {
+    if (!product) return;
+    const rawImg =
+      product.imgs?.[0] || IM_MAP[`${product.c}|${product.s}`]?.[0] || '/assets/zavra/look_1_sarees.jpg';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.zavra.in';
+    const absImage = rawImg.startsWith('http') ? rawImg : `${origin}${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+    setProductOpenGraphTags({
+      title: product.n,
+      description:
+        product.desc || `${product.n} — Handcrafted luxury ${product.s || product.c} from ZAVRA.`,
+      image: absImage,
+      url: `${origin}/?product=${encodeURIComponent(product.id)}#p-${encodeURIComponent(product.id)}`,
+      priceInr: product.p,
+      availability: (product.st ?? 0) > 0 ? 'in stock' : 'out of stock',
+    });
+
+    const fireViewContent = () => {
+      if (getTrackingConsent() !== 'accepted') return;
+      void trackMetaConversionEvent({
+        eventName: 'ViewContent',
+        dedupeKey: `vc_${product.id}`,
+        pixelId: siteConfig?.metaPixelId,
+        pixelEnabled: siteConfig?.metaPixelEnabled,
+        capiEnabled: siteConfig?.metaCapiEnabled,
+        testEventCode: siteConfig?.metaTestEventCode,
+        valueInr: product.p,
+        contentIds: [product.id],
+        contentType: 'product',
+        contentName: product.n,
+      });
+    };
+    fireViewContent();
+    window.addEventListener(COOKIE_CONSENT_EVENT, fireViewContent);
+    return () => {
+      window.removeEventListener(COOKIE_CONSENT_EVENT, fireViewContent);
+      restoreDefaultOpenGraphTags();
+    };
+  }, [
+    product,
+    siteConfig?.metaPixelId,
+    siteConfig?.metaPixelEnabled,
+    siteConfig?.metaCapiEnabled,
+    siteConfig?.metaTestEventCode,
+  ]);
 
   if (!product) {
     return (

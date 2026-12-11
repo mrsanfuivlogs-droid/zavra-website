@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
-  Eye,
   Headphones,
   Info,
   Lock,
@@ -50,6 +49,11 @@ import {
   submitOrderToFirebase,
 } from '../services/firebaseService';
 import { computeCouponDiscount } from '../utils/adminAnalytics';
+import {
+  createMetaEventId,
+  getStoredUtmAttribution,
+  trackMetaConversionEvent,
+} from '../utils/metaTracking';
 import {
   buildOrderSmsText,
   buildOrderSmsUrl,
@@ -189,6 +193,39 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     }
   }, [paymentOptions, paymentMethod]);
 
+  useEffect(() => {
+    if (mode !== 'cart') return;
+    const entries = Object.entries(wholesaleCart).filter(([, q]) => q > 0);
+    if (entries.length === 0) return;
+    const totalEstimate = entries.reduce((sum, [id, q]) => {
+      const wp = wholesaleProducts.find((p) => p.id === id);
+      const rp = !wp ? retailProducts.find((p) => p.id === id) : undefined;
+      return sum + (wp?.price ?? rp?.p ?? 0) * q;
+    }, 0);
+    const fp = entries.map(([id, q]) => `${id}x${q}`).join(',');
+    void trackMetaConversionEvent({
+      eventName: 'InitiateCheckout',
+      dedupeKey: `ic_ws_${fp}_${totalEstimate}`,
+      pixelId: siteConfig?.metaPixelId,
+      pixelEnabled: siteConfig?.metaPixelEnabled,
+      capiEnabled: siteConfig?.metaCapiEnabled,
+      testEventCode: siteConfig?.metaTestEventCode,
+      valueInr: totalEstimate,
+      contentIds: entries.map(([id]) => id),
+      contentType: 'product',
+      numItems: entries.reduce((sum, [, q]) => sum + q, 0),
+    });
+  }, [
+    mode,
+    wholesaleCart,
+    wholesaleProducts,
+    retailProducts,
+    siteConfig?.metaPixelId,
+    siteConfig?.metaPixelEnabled,
+    siteConfig?.metaCapiEnabled,
+    siteConfig?.metaTestEventCode,
+  ]);
+
   const getWsCatImg = (id: string): string => {
     const remote = wholesaleCatImages[id];
     if (remote && (remote.startsWith('https://') || remote.startsWith('http://'))) {
@@ -208,7 +245,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
 
   // Flipkart-style Royal Blue & Golden Yellow Wholesale Header & Nav Chrome
   const renderWholesaleChrome = () => (
-    <div className="bg-white border-b border-[#DCE3EE] shadow-2xs">
+    <div className="bg-white border-b border-[#DCE3EE] shadow-2xs w-full max-w-full overflow-x-hidden">
       {/* Top Info Strip */}
       <div className="bg-[#0B4696] text-white px-4 lg:px-10 py-2 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
@@ -287,13 +324,21 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
           </button>
         </form>
 
-        <div className="flex items-center gap-2.5 ml-auto">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto sm:ml-auto">
+          <button
+            type="button"
+            onClick={() => onNavigate('orders')}
+            className="px-3 sm:px-3.5 h-10 sm:h-11 rounded-lg bg-[#093A7D] hover:bg-[#072E63] text-white border border-white/25 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap"
+          >
+            <Truck className="w-4 h-4 text-[#FFE500] shrink-0" />
+            <span>My Orders</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('wcart')}
-            className="px-4 h-11 rounded-lg bg-white text-[#0B4696] hover:bg-[#EFF6FF] font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow-xs transition-colors whitespace-nowrap"
+            className="px-3 sm:px-4 h-10 sm:h-11 rounded-lg bg-white text-[#0B4696] hover:bg-[#EFF6FF] font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 sm:gap-2 shadow-xs transition-colors whitespace-nowrap"
           >
-            <ShoppingCart className="w-4 h-4 text-[#2874F0]" />
+            <ShoppingCart className="w-4 h-4 text-[#2874F0] shrink-0" />
             <span>Bulk Cart</span>
             <span className="px-2 py-0.5 rounded-full bg-[#FFE500] text-[#111827] text-xs font-extrabold tabular-nums">
               {wsCartCount}
@@ -306,7 +351,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
             )}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-4 sm:px-5 h-11 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm inline-flex items-center shadow-xs whitespace-nowrap transition-colors"
+            className="px-3 sm:px-5 h-10 sm:h-11 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm inline-flex items-center shadow-xs whitespace-nowrap transition-colors"
           >
             WhatsApp Enquiry
           </a>
@@ -381,34 +426,6 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
         </button>
       </nav>
     </div>
-  );
-
-  // Exclusive Wholesale Footer Admin Trigger with Eye Icon (ONLY on Wholesale pages)
-  const renderWholesaleAdminEyeBar = () => (
-    <section
-      aria-label="Wholesale portal controls"
-      className="max-w-[1640px] mx-auto px-4 lg:px-6 pb-8 pt-2"
-    >
-      <div className="rounded-xl bg-white border border-[#DCE3EE] px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="space-y-0.5">
-          <p className="text-sm font-bold text-[#0B4696]">
-            ZAVRA Bulk &amp; Wholesale Catalogue Management
-          </p>
-          <p className="text-xs text-[#64748B]">
-            Authorized business owners can view &amp; manage unlimited bulk lots using the secure Admin Panel.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('admin-wholesale')}
-          aria-label="Open Wholesale Admin Panel"
-          className="h-10 px-4 rounded-xl bg-[#0B4696] hover:bg-[#2874F0] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-xs transition-colors"
-        >
-          <Eye className="w-4 h-4 text-[#FFE500]" />
-          <span>Admin Panel View</span>
-        </button>
-      </div>
-    </section>
   );
 
   // =========================================================================
@@ -496,6 +513,27 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
       }
       setCheckoutError(null);
       setActiveStep(2);
+      void trackMetaConversionEvent({
+        eventName: 'AddPaymentInfo',
+        dedupeKey: `api_ws_${paymentMethod}_${finalTotalInr}`,
+        pixelId: siteConfig?.metaPixelId,
+        pixelEnabled: siteConfig?.metaPixelEnabled,
+        capiEnabled: siteConfig?.metaCapiEnabled,
+        testEventCode: siteConfig?.metaTestEventCode,
+        valueInr: finalTotalInr,
+        contentIds: resolvedBulkItems.map((x) => x.id),
+        contentType: 'product',
+        numItems: resolvedBulkItems.reduce((sum, x) => sum + x.qty, 0),
+        userData: {
+          email: wsForm.email,
+          phone: wsForm.phone,
+          firstName: wsForm.name.split(' ')[0],
+          city: wsForm.city,
+          state: wsForm.state,
+          zip: wsForm.pincode,
+          country: wsForm.isInternational ? wsForm.state : 'IN',
+        },
+      });
       document
         .getElementById('ws-checkout-payment-card')
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -541,6 +579,9 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
         status: 'Pending',
       });
 
+      const purchaseEventId = createMetaEventId('wpur');
+      const utmAttribution = getStoredUtmAttribution();
+
       const order: OrderRecord = {
         id: orderId,
         uid: user?.uid || 'guest',
@@ -563,6 +604,17 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
         smsSent: siteConfig?.autoSmsOnOrder !== false,
         smsMessage,
         smsSentAt: Date.now(),
+        addressLabel: 'Warehouse',
+        ...(utmAttribution ? { utmAttribution } : {}),
+        metaEventId: purchaseEventId,
+        statusHistory: [
+          {
+            status: 'Pending',
+            title: 'Order Placed',
+            subtitle: `Bulk Order #${orderId} placed for ${wsForm.address.trim()}, ${wsForm.city.trim()} - ${wsForm.pincode.trim()}.`,
+            ts: Date.now(),
+          },
+        ],
         items: resolvedBulkItems.map((it) => ({
           pid: it.id,
           n: `[BULK] ${it.name}`,
@@ -571,6 +623,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
           q: it.qty,
           p: it.price,
           cat: it.cat,
+          img: it.img,
         })),
       };
 
@@ -594,6 +647,29 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
         setConfirmedBulkOrder({ order, syncedToFirebase: false });
         onToast(`Bulk Order #${order.id} confirmed`);
       } finally {
+        void trackMetaConversionEvent({
+          eventName: 'Purchase',
+          eventId: purchaseEventId,
+          dedupeKey: `pur_${order.id}`,
+          pixelId: siteConfig?.metaPixelId,
+          pixelEnabled: siteConfig?.metaPixelEnabled,
+          capiEnabled: siteConfig?.metaCapiEnabled,
+          testEventCode: siteConfig?.metaTestEventCode,
+          valueInr: order.total,
+          orderId: order.id,
+          contentIds: order.items.map((i) => i.pid),
+          contentType: 'product',
+          numItems: order.items.reduce((sum, i) => sum + i.q, 0),
+          userData: {
+            email: order.email,
+            phone: order.phone,
+            firstName: order.name.split(' ')[0],
+            city: order.city,
+            state: order.state,
+            zip: order.pin,
+            country: wsForm.isInternational ? wsForm.state : 'IN',
+          },
+        });
         setSubmittingOrder(false);
       }
     };
@@ -602,7 +678,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
       const { order, syncedToFirebase } = confirmedBulkOrder;
       const smsText = order.smsMessage || buildOrderSmsText(order);
       return (
-        <div className="min-h-screen bg-[#F1F3F6] text-[#111827] pb-12">
+        <div className="min-h-screen bg-[#F1F3F6] text-[#111827] pb-12 overflow-x-hidden">
           {renderWholesaleChrome()}
           <div className="max-w-2xl mx-auto px-4 py-10">
             <div className="rounded-2xl overflow-hidden border border-[#A7F3D0] bg-white shadow-lg">
@@ -636,6 +712,14 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                 </div>
 
                 <div className="flex flex-wrap justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`order-${order.id}`)}
+                    className="px-6 py-3 rounded-xl bg-[#2874F0] hover:bg-[#1D4ED8] text-white text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 shadow-sm"
+                  >
+                    <Truck className="w-4 h-4" />
+                    <span>Track Live Bulk Order</span>
+                  </button>
                   <a
                     href={buildOrderSmsUrl(order.phone, smsText)}
                     className="px-5 py-3 rounded-xl bg-[#0B4696] hover:bg-[#2874F0] text-white text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 shadow-sm"
@@ -658,22 +742,21 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onNavigate('wholesale')}
+                    onClick={() => onNavigate('orders')}
                     className="px-6 py-3 rounded-xl border border-[#CBD5E1] text-[#0F172A] hover:bg-[#F8FAFC] text-xs font-bold uppercase tracking-[0.14em]"
                   >
-                    Back to Wholesale
+                    My Orders
                   </button>
                 </div>
               </div>
             </div>
           </div>
-          {renderWholesaleAdminEyeBar()}
         </div>
       );
     }
 
     return (
-      <div className="min-h-screen bg-[#F1F3F6] text-[#111827] pb-28 lg:pb-12">
+      <div className="min-h-screen bg-[#F1F3F6] text-[#111827] pb-28 lg:pb-12 overflow-x-hidden">
         {renderWholesaleChrome()}
 
         {/* Sub-strip matching Screenshot 3 */}
@@ -1256,6 +1339,17 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
                             onClick={() => {
                               setPaymentMethod(opt.id);
                               setActiveStep(2);
+                              void trackMetaConversionEvent({
+                                eventName: 'AddPaymentInfo',
+                                dedupeKey: `api_ws_sel_${opt.id}_${finalTotalInr}`,
+                                pixelId: siteConfig?.metaPixelId,
+                                pixelEnabled: siteConfig?.metaPixelEnabled,
+                                capiEnabled: siteConfig?.metaCapiEnabled,
+                                testEventCode: siteConfig?.metaTestEventCode,
+                                valueInr: finalTotalInr,
+                                contentIds: resolvedBulkItems.map((x) => x.id),
+                                contentType: 'product',
+                              });
                             }}
                             className={`w-full px-3.5 py-2.5 text-left transition-colors flex items-center justify-between gap-2.5 ${
                               active ? 'bg-[#EFF6FF]/90' : 'bg-white hover:bg-[#F8FAFC]'
@@ -1368,8 +1462,6 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
             </button>
           </div>
         )}
-
-        {renderWholesaleAdminEyeBar()}
       </div>
     );
   }
@@ -1382,7 +1474,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     const rp = !wp ? retailProducts.find((p) => p.id === productId) : undefined;
     if (!wp && !rp) {
       return (
-        <div className="min-h-screen bg-[#F1F3F6] text-[#111827]">
+        <div className="min-h-screen bg-[#F1F3F6] text-[#111827] overflow-x-hidden">
           {renderWholesaleChrome()}
           <div className="max-w-4xl mx-auto p-8 text-center">
             <p className="text-lg font-semibold mb-4">Wholesale item not found.</p>
@@ -1394,7 +1486,6 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
               Back to Wholesale
             </button>
           </div>
-          {renderWholesaleAdminEyeBar()}
         </div>
       );
     }
@@ -1421,7 +1512,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     const activeMedia = mediaSlides[wsMediaIdx % Math.max(1, mediaSlides.length)] || mediaSlides[0];
 
     return (
-      <div className="min-h-screen bg-[#F1F3F6] text-[#111827]">
+      <div className="min-h-screen bg-[#F1F3F6] text-[#111827] overflow-x-hidden">
         {renderWholesaleChrome()}
         <div className="max-w-5xl mx-auto p-4 sm:p-8">
           <button
@@ -1577,7 +1668,6 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
             </div>
           </div>
         </div>
-        {renderWholesaleAdminEyeBar()}
       </div>
     );
   }
@@ -1609,7 +1699,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
     );
 
     return (
-      <div className="min-h-screen bg-[#F1F3F6] text-[#111827]">
+      <div className="min-h-screen bg-[#F1F3F6] text-[#111827] overflow-x-hidden">
         {renderWholesaleChrome()}
         <div className="max-w-7xl mx-auto p-4 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -1819,7 +1909,6 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
             </div>
           )}
         </div>
-        {renderWholesaleAdminEyeBar()}
       </div>
     );
   }
@@ -1847,7 +1936,7 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F1F3F6] text-[#111827]">
+    <div className="min-h-screen bg-[#F1F3F6] text-[#111827] overflow-x-hidden">
       {renderWholesaleChrome()}
 
       {/* HUGE Full-Width Desktop Showcase Banner Section */}
@@ -2372,9 +2461,6 @@ export const WholesalePage: React.FC<WholesalePageProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Exclusive Eye-Icon Admin Panel Trigger directly underneath Wholesale Portal */}
-      {renderWholesaleAdminEyeBar()}
     </div>
   );
 };

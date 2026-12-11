@@ -58,6 +58,11 @@ import {
   mergeRequiredLogisticsDefaults,
 } from '../utils/adminAnalytics';
 import {
+  createMetaEventId,
+  getStoredUtmAttribution,
+  trackMetaConversionEvent,
+} from '../utils/metaTracking';
+import {
   buildCustomerPhoneEmail,
   buildOrderSmsText,
   buildOrderSmsUrl,
@@ -635,6 +640,30 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     onToast(`Coupon ${found.code} applied (Save ${formatPrice(check.discountInr, currency)})`);
   };
 
+  useEffect(() => {
+    if (resolvedItems.length === 0) return;
+    const fp = resolvedItems.map((x) => `${x.product.id}x${x.entry.qty}`).join(',');
+    void trackMetaConversionEvent({
+      eventName: 'InitiateCheckout',
+      dedupeKey: `ic_retail_${fp}_${finalTotalInr}`,
+      pixelId: siteConfig?.metaPixelId,
+      pixelEnabled: siteConfig?.metaPixelEnabled,
+      capiEnabled: siteConfig?.metaCapiEnabled,
+      testEventCode: siteConfig?.metaTestEventCode,
+      valueInr: finalTotalInr,
+      contentIds: resolvedItems.map((x) => x.product.id),
+      contentType: 'product',
+      numItems: resolvedItems.reduce((sum, x) => sum + x.entry.qty, 0),
+    });
+  }, [
+    resolvedItems.length,
+    finalTotalInr,
+    siteConfig?.metaPixelId,
+    siteConfig?.metaPixelEnabled,
+    siteConfig?.metaCapiEnabled,
+    siteConfig?.metaTestEventCode,
+  ]);
+
   const handleContinueToPayment = () => {
     const addrErr = validateCheckoutForm(form, totals.subtotalInr, paymentMethod);
     if (addrErr) {
@@ -643,6 +672,27 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
     setError(null);
     setActiveStep(2);
+    void trackMetaConversionEvent({
+      eventName: 'AddPaymentInfo',
+      dedupeKey: `api_retail_${paymentMethod}_${totals.totalInr}`,
+      pixelId: siteConfig?.metaPixelId,
+      pixelEnabled: siteConfig?.metaPixelEnabled,
+      capiEnabled: siteConfig?.metaCapiEnabled,
+      testEventCode: siteConfig?.metaTestEventCode,
+      valueInr: totals.totalInr,
+      contentIds: resolvedItems.map((x) => x.product.id),
+      contentType: 'product',
+      numItems: resolvedItems.reduce((sum, x) => sum + x.entry.qty, 0),
+      userData: {
+        email: form.email,
+        phone: form.phone,
+        firstName: form.name.split(' ')[0],
+        city: form.city,
+        state: form.state,
+        zip: form.pincode,
+        country: form.isInternational ? form.state : 'IN',
+      },
+    });
     const el = document.getElementById('checkout-payment-card');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
@@ -691,6 +741,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
 
             <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate(`order-${order.id}`)}
+                className="px-6 py-3 rounded-xl bg-[#2874F0] hover:bg-[#1D4ED8] text-white text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 shadow-sm"
+              >
+                <Truck className="w-4 h-4" />
+                <span>Track Live Order</span>
+              </button>
               <a
                 href={buildOrderSmsUrl(order.phone, smsText)}
                 className="px-5 py-3 rounded-xl bg-[#0B4696] hover:bg-[#093A7D] text-white text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 shadow-sm"
@@ -714,10 +772,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               </a>
               <button
                 type="button"
-                onClick={() => onNavigate('')}
+                onClick={() => onNavigate('orders')}
                 className="px-6 py-3 rounded-xl border border-[#CBD5E1] text-[#0F172A] hover:bg-[#F8FAFC] text-xs font-bold uppercase tracking-[0.14em]"
               >
-                Continue Shopping
+                My Orders
               </button>
             </div>
           </div>
@@ -796,6 +854,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       status: 'Pending',
     });
 
+    const purchaseEventId = createMetaEventId('pur');
+    const utmAttribution = getStoredUtmAttribution();
+
     const order: OrderRecord = {
       id: orderId,
       uid: user?.uid || 'guest',
@@ -818,15 +879,31 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       smsSent: siteConfig?.autoSmsOnOrder !== false,
       smsMessage,
       smsSentAt: Date.now(),
-      items: resolvedItems.map(({ entry, product }) => ({
-        pid: product.id,
-        n: product.n,
-        sz: entry.size,
-        cl: entry.color,
-        q: entry.qty,
-        p: product.p,
-        cat: product.c,
-      })),
+      addressLabel: 'Home',
+      ...(utmAttribution ? { utmAttribution } : {}),
+      metaEventId: purchaseEventId,
+      statusHistory: [
+        {
+          status: 'Pending',
+          title: 'Order Placed',
+          subtitle: `Order #${orderId} placed for ${form.address.trim()}, ${form.city.trim()} - ${form.pincode.trim()}.`,
+          ts: Date.now(),
+        },
+      ],
+      items: resolvedItems.map(({ entry, product }) => {
+        const mappedImg = IM_MAP[product.s];
+        const fallbackImg = Array.isArray(mappedImg) ? mappedImg[0] : mappedImg;
+        return {
+          pid: product.id,
+          n: product.n,
+          sz: entry.size,
+          cl: entry.color,
+          q: entry.qty,
+          p: product.p,
+          cat: product.c,
+          img: product.imgs?.[0] || fallbackImg || '/assets/zavra/look_1_sarees.jpg',
+        };
+      }),
     };
 
     if (siteConfig?.autoSmsOnOrder !== false && siteConfig?.smsWebhookUrl) {
@@ -849,6 +926,29 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       setConfirmedOrder({ order, syncedToFirebase: false });
       onToast(`Order #${order.id} confirmed`);
     } finally {
+      void trackMetaConversionEvent({
+        eventName: 'Purchase',
+        eventId: purchaseEventId,
+        dedupeKey: `pur_${order.id}`,
+        pixelId: siteConfig?.metaPixelId,
+        pixelEnabled: siteConfig?.metaPixelEnabled,
+        capiEnabled: siteConfig?.metaCapiEnabled,
+        testEventCode: siteConfig?.metaTestEventCode,
+        valueInr: order.total,
+        orderId: order.id,
+        contentIds: order.items.map((i) => i.pid),
+        contentType: 'product',
+        numItems: order.items.reduce((sum, i) => sum + i.q, 0),
+        userData: {
+          email: order.email,
+          phone: order.phone,
+          firstName: order.name.split(' ')[0],
+          city: order.city,
+          state: order.state,
+          zip: order.pin,
+          country: form.isInternational ? form.state : 'IN',
+        },
+      });
       setSubmitting(false);
     }
   };
@@ -1392,6 +1492,17 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                         onClick={() => {
                           setPaymentMethod(opt.id);
                           setActiveStep(2);
+                          void trackMetaConversionEvent({
+                            eventName: 'AddPaymentInfo',
+                            dedupeKey: `api_retail_sel_${opt.id}_${totals.totalInr}`,
+                            pixelId: siteConfig?.metaPixelId,
+                            pixelEnabled: siteConfig?.metaPixelEnabled,
+                            capiEnabled: siteConfig?.metaCapiEnabled,
+                            testEventCode: siteConfig?.metaTestEventCode,
+                            valueInr: totals.totalInr,
+                            contentIds: resolvedItems.map((x) => x.product.id),
+                            contentType: 'product',
+                          });
                         }}
                         className={`w-full px-3.5 py-2.5 text-left transition-colors flex items-center justify-between gap-2.5 ${
                           active ? 'bg-[#EFF6FF]/90' : 'bg-white hover:bg-[#F8FAFC]'
@@ -1726,17 +1837,34 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               Maison ZAVRA · Client Concierge
             </p>
             <h2 className="font-serif text-2xl sm:text-[26px] font-semibold leading-tight mt-0.5">
-              {user ? 'My ZAVRA Profile' : mode === 'login' ? 'Customer Sign In' : 'Create Account'}
+              {user
+                ? `Hey, ${user.displayName || savedProfile?.name || 'ZAVRA Client'}`
+                : mode === 'login'
+                  ? 'Customer Sign In'
+                  : 'Create Account'}
             </h2>
           </div>
-          <button
-            type="button"
-            aria-label="Close modal"
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onNavigate('orders');
+              }}
+              className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              <span>Help</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Close modal"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="p-6 sm:p-7 space-y-4 bg-gradient-to-b from-[#FFF5F8]/60 via-[#FFFDF9] to-[#F0FDF4]/50">
@@ -1761,18 +1889,33 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              {/* Screenshot 3 Quick Grid: My Orders & Wishlist */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate('orders');
+                  }}
+                  className="py-3.5 px-4 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E3A8A] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-2xs"
+                >
+                  <Truck className="w-4 h-4 text-[#2874F0]" />
+                  <span>My Orders</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     onNavigate('wishlist');
                   }}
-                  className="w-full py-3 px-4 rounded-xl border border-[#FBCFE8] bg-white hover:bg-[#FFF1F5] text-[#9D174D] text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors"
+                  className="py-3.5 px-4 rounded-2xl border border-[#FBCFE8] bg-white hover:bg-[#FFF1F5] text-[#9D174D] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-2xs"
                 >
-                  <Heart className="w-4 h-4" />
-                  <span>Saved Wishlist</span>
+                  <Heart className="w-4 h-4 text-[#BE185D]" />
+                  <span>Wishlist</span>
                 </button>
+              </div>
+
+              <div className="space-y-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1788,11 +1931,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   type="button"
                   onClick={() => {
                     onClose();
-                    onNavigate('i-track-order');
+                    onNavigate('orders');
                   }}
                   className="w-full py-3 px-4 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] hover:bg-[#EDE9FE] text-[#4C1D95] text-xs font-bold uppercase tracking-[0.14em] transition-colors"
                 >
-                  Track My Order
+                  Track Live Orders &amp; Delivery Address
                 </button>
                 <button
                   type="button"
@@ -2025,6 +2168,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <span>WhatsApp</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('orders');
+                }}
+                className="w-full py-3 px-4 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E3A8A] text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <Truck className="w-4 h-4 text-[#2874F0]" />
+                <span>My Orders / Track Guest Order</span>
+              </button>
             </div>
           )}
         </div>

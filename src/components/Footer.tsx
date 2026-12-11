@@ -1,14 +1,20 @@
 import React from 'react';
+import { Eye } from 'lucide-react';
 import type { SiteConfig } from '../types/zavra';
 import { BIZ } from '../data/zavraCatalog';
 import { buildWhatsAppUrl } from '../utils/zavraLogic';
 
 interface FooterProps {
   siteConfig?: SiteConfig;
+  isWholesaleRoute?: boolean;
   onNavigate: (hash: string) => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
+export const Footer: React.FC<FooterProps> = ({
+  siteConfig,
+  isWholesaleRoute = false,
+  onNavigate,
+}) => {
   const storeName = siteConfig?.storeName || 'ZAVRA';
   const email = siteConfig?.supportEmail || BIZ.email;
   const wa = siteConfig?.whatsapp || BIZ.wa;
@@ -71,7 +77,7 @@ export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
             </h3>
             <ul className="space-y-2.5 text-sm">
               {[
-                ['Track Order', 'i-track-order'],
+                ['Track Order / My Orders', 'orders'],
                 ['Shipping & Global Delivery', 'i-shipping-delivery'],
                 ['Returns & 7-Day Exchange', 'i-returns-refunds-exchange'],
                 ['Payment Policy', 'i-payment-policy'],
@@ -139,6 +145,17 @@ export const Footer: React.FC<FooterProps> = ({ siteConfig, onNavigate }) => {
             >
               Contact Us
             </button>
+            {isWholesaleRoute && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin-wholesale')}
+                aria-label="Wholesale Owner Portal"
+                title="Owner Access"
+                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#E5DEC9]/20 hover:text-[#E5DEC9]/70 transition-colors"
+              >
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
